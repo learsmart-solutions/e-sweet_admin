@@ -47,7 +47,7 @@ Riders use a separate, phone-first rider view: their current delivery, the custo
 
 ## Getting started
 
-The Vite project has not been set up yet. Once it is, the usual steps will be:
+You need Node 22.
 
 ```bash
 git clone git@github.com:learsmart-solutions/e-sweet_admin.git
@@ -56,7 +56,29 @@ npm install
 npm run dev
 ```
 
+Until the real log in screen and backend exist, `/login` shows a **sample sign-in**: pick Admin, Staff or Rider to see the dashboard as that role. The session is kept in the browser only.
+
+Before opening a pull request, run `npm run lint` and `npm run build`. CI runs both on every pull request.
+
 Add any environment variables (backend URL, keys) to a `.env.local` file. Never commit it.
+
+### Adding a page
+
+Every dashboard section is listed once in `src/sections.js`: its path, sidebar label and icon, which roles can open it, and who is building it. The sidebar, the "This page is for Admins" screen and the placeholder pages all read from that list.
+
+To ship your page, build it in `src/pages/` and set `page` on its section:
+
+```js
+// src/sections.js
+import { lazy } from "react";
+const MenuPage = lazy(() => import("./pages/menu/MenuPage"));
+// …
+{ id: "menu", path: "/menu", /* … */ page: MenuPage },
+```
+
+Sub-pages (for example `/orders/1042`) belong to the section whose path they start with; read the full path from the `route` prop. Your page also receives `section` and `session` (`{ name, role }`).
+
+Shared pieces live in `src/components/`: `PageHeader`, `EmptyState` and `buttonStyles`. Brand colours and fonts are Tailwind tokens in `src/index.css` (`bg-cream`, `text-ink`, `bg-tomato`, `font-display`, …).
 
 ## Build order
 

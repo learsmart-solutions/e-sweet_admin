@@ -1,0 +1,39 @@
+@import url("https://fonts.googleapis.com/css2?family=Archivo:wght@600;700;800;900&family=Baloo+2:wght@700;800&family=DM+Sans:wght@400;500;600;700&display=swap");
+
+@import "tailwindcss";
+
+/* Brand tokens, copied from the customer app (e-sweet/src/index.css) so the
+   two apps look like one brand. Change them in both places. */
+@theme {
+  --font-sans: "DM Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Archivo", ui-sans-serif, system-ui, sans-serif;
+  --font-logo: "Baloo 2", "DM Sans", sans-serif;
+
+  --color-cream: #fff4e2;
+  --color-cream-light: #fffbf3;
+  --color-sand: #f6e3c3;
+  --color-ink: #151312;
+  --color-card: #2a2421;
+  --color-tomato: #d7261e;
+  --color-gold: #ffb400;
+  --color-muted: #6e625a;
+  --color-leaf: #2f7d4a;
+  --color-sky: #b7e0f5;
+  --color-sun: #ffb627;
+}
+
+@layer base {
+  body {
+    margin: 0;
+    @apply bg-cream font-sans text-ink antialiased;
+  }
+
+  #root {
+    min-height: 100svh;
+  }
+
+  ::selection {
+    background: var(--color-tomato);
+    color: var(--color-cream);
+  }
+}
