@@ -1,0 +1,88 @@
+// Sample customers, team and riders. Made-up names; phone numbers use the
+// unassigned 0800 000 range so nobody real gets called by mistake. Read
+// them through src/lib/api.js, not directly.
+
+export const CUSTOMERS = [
+  {
+    id: "c-ada",
+    name: "Ada Okafor",
+    phone: "0800 000 0101",
+    address: "20A Idiroko Road, Sango Otta",
+    landmark: "Blue gate opposite the pharmacy",
+    joined: "2026-08-14",
+    orders: 14,
+    spent: 96500,
+    lastOrder: "2026-12-03",
+  },
+  {
+    id: "c-tunde",
+    name: "Tunde Bakare",
+    phone: "0800 000 0102",
+    address: "5 Ijoko Road, Ota",
+    landmark: "Behind the filling station",
+    joined: "2026-09-02",
+    orders: 6,
+    spent: 31200,
+    lastOrder: "2026-12-02",
+  },
+  {
+    id: "c-chioma",
+    name: "Chioma Eze",
+    phone: "0800 000 0103",
+    address: "Covenant University, Hall 4",
+    landmark: "Main gate pickup",
+    joined: "2026-10-11",
+    orders: 21,
+    spent: 142800,
+    lastOrder: "2026-12-03",
+  },
+  {
+    id: "c-ibrahim",
+    name: "Ibrahim Musa",
+    phone: "0800 000 0104",
+    address: "12 Lusada Road, Atan",
+    landmark: "Yellow storey building",
+    joined: "2026-11-20",
+    orders: 1,
+    spent: 4300,
+    lastOrder: "2026-11-20",
+  },
+  {
+    id: "c-funke",
+    name: "Funke Adeyemi",
+    phone: "0800 000 0105",
+    address: "Pickup only",
+    landmark: "",
+    joined: "2026-07-30",
+    orders: 9,
+    spent: 40100,
+    lastOrder: "2026-10-28",
+  },
+  {
+    id: "c-emeka",
+    name: "Emeka Nwosu",
+    phone: "0800 000 0106",
+    address: "3 Oju Ore Estate, Ota",
+    landmark: "Close to the market",
+    joined: "2026-09-18",
+    orders: 4,
+    spent: 22600,
+    lastOrder: "2026-12-01",
+  },
+];
+
+// role: "admin" | "staff" (riders are listed separately below).
+// status: "Active" | "Invited" (see StatusPill).
+export const TEAM = [
+  { id: "t-heritage", name: "Heritage A.", role: "admin", phone: "0800 000 0201", status: "Active", lastSeen: "Online now" },
+  { id: "t-sade", name: "Sade K.", role: "staff", phone: "0800 000 0202", status: "Active", lastSeen: "Online now" },
+  { id: "t-bisi", name: "Bisi O.", role: "staff", phone: "0800 000 0203", status: "Active", lastSeen: "Yesterday" },
+  { id: "t-kola", name: "Kola F.", role: "staff", phone: "0800 000 0204", status: "Invited", lastSeen: "Not joined yet" },
+];
+
+// status: "Available" | "On the way" | "Offline" (see StatusPill).
+export const RIDERS = [
+  { id: "r-musa", name: "Musa I.", phone: "0800 000 0301", bike: "Bike · OTA 112 KJ", status: "On the way", deliveriesToday: 5 },
+  { id: "r-segun", name: "Segun A.", phone: "0800 000 0302", bike: "Bike · OTA 478 LM", status: "Available", deliveriesToday: 3 },
+  { id: "r-yusuf", name: "Yusuf B.", phone: "0800 000 0303", bike: "Bike · OTA 905 PQ", status: "Offline", deliveriesToday: 0 },
+];
