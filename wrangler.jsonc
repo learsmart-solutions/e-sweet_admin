@@ -1,0 +1,21 @@
+// Cloudflare Workers configuration for e-sweet Admin.
+//
+// Production: Workers Builds runs `npm run build` then `npx wrangler deploy`
+// for every push to `main`.
+// Previews: every other branch runs `npm run build` then
+// `npx wrangler preview`, which publishes the branch to its own preview URL.
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  // Must match the Worker's name in the Cloudflare dashboard.
+  "name": "e-sweet-admin",
+  "compatibility_date": "2026-11-30",
+  "assets": {
+    // Vite's build output.
+    "directory": "./dist",
+    // The app has its own router (/orders, /menu, /rider, …), so a browser
+    // opening any path that isn't a file gets index.html.
+    "not_found_handling": "single-page-application"
+  },
+  // Required by `wrangler preview`, even when empty.
+  "previews": {}
+}
