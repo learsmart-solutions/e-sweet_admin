@@ -1,6 +1,10 @@
-// Counts shown on sidebar items. Sample numbers until Live orders has real
-// data: Debby's orders request should feed `pendingOrders` (orders still in
-// Pending), and the badge disappears at 0.
-export const useNavCounts = () => ({
-  pendingOrders: 3,
-});
+import { useSyncExternalStore } from "react";
+import { countPendingOrders, getVersion, subscribe } from "./api";
+
+// Counts shown on sidebar items (see `badge` in src/sections.js). Reads the
+// stand-in API directly so the Orders count drops as soon as an order is
+// marked ready.
+export const useNavCounts = () => {
+  useSyncExternalStore(subscribe, getVersion);
+  return { pendingOrders: countPendingOrders() };
+};

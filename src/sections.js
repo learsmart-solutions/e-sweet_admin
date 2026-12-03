@@ -5,6 +5,9 @@ import utensilsIcon from "./assets/icons/utensils.svg";
 import chartIcon from "./assets/icons/chart.svg";
 import usersIcon from "./assets/icons/users.svg";
 import shieldIcon from "./assets/icons/shield.svg";
+import { lazy } from "react";
+
+const ComponentKit = lazy(() => import("./pages/ComponentKit"));
 
 // The one list of dashboard sections. The sidebar, routing and permission
 // checks all read it, so a section is added here and nowhere else.
@@ -77,6 +80,17 @@ export const SECTIONS = [
     roles: ["admin"],
     owner: "Aneeq",
   },
+  {
+    // Every shared component with sample data, to check against Figma.
+    // Not in the sidebar; open /kit directly.
+    id: "kit",
+    path: "/kit",
+    label: "Component kit",
+    roles: ["admin", "staff"],
+    owner: "Heritage",
+    hidden: true,
+    page: ComponentKit,
+  },
 ];
 
 // /orders and anything under it (/orders/ES-1051) belong to Orders.
@@ -88,5 +102,6 @@ export const findSection = (route) =>
 
 export const canOpen = (section, role) => section.roles.includes(role);
 
+// Sidebar items for a role. Sections marked `hidden` open only by link.
 export const sectionsFor = (role) =>
-  SECTIONS.filter((section) => canOpen(section, role));
+  SECTIONS.filter((section) => !section.hidden && canOpen(section, role));

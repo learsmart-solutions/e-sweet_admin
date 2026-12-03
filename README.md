@@ -78,7 +78,29 @@ const MenuPage = lazy(() => import("./pages/menu/MenuPage"));
 
 Sub-pages (for example `/orders/1042`) belong to the section whose path they start with; read the full path from the `route` prop. Your page also receives `section` and `session` (`{ name, role }`).
 
-Shared pieces live in `src/components/`: `PageHeader`, `EmptyState` and `buttonStyles`. Brand colours and fonts are Tailwind tokens in `src/index.css` (`bg-cream`, `text-ink`, `bg-tomato`, `font-display`, …).
+Brand colours and fonts are Tailwind tokens in `src/index.css` (`bg-cream`, `text-ink`, `bg-tomato`, `font-display`, …).
+
+### Shared components
+
+Open **`/kit`** in the running app to see every shared component with sample data. Each file starts with a short note on how to use it.
+
+| Component | Figma | Used for |
+| --- | --- | --- |
+| `PageHeader`, `EmptyState`, `buttonStyles` | Page header, Empty state, Button | Every page |
+| `ui/StatusPill` | Admin status pill | Order, rider and team statuses |
+| `ui/SummaryTile` | Summary tile | Number cards on Live orders, Sales, Customers |
+| `ui/DataTable` | Data table row | Customers, Team, Sales tables |
+| `ui/OrderCard` | Order card | Live orders board |
+| `ui/DishRow`, `ui/Switch` | Table row · Dish, Switch | Menu and stock |
+| `ui/CounterDishTile` | Counter dish tile | Pickup counter |
+| `ui/SidePanel` | Order detail drawer, Edit dish panel | Order, dish and customer panels |
+| `ui/ConfirmDialog` | Dialog | Cancelling, removing, deleting |
+
+### Sample data
+
+Until the API is ready, pages get data from `src/lib/api.js` (`fetchOrders`, `fetchMenu`, `updateOrderStatus`, `setDishStock`, …). Load it with the `useRequest` hook, which gives you `loading`, `ready`, `offline` and `error` states. Changes are kept in memory until you reload, and every page updates when data changes.
+
+Don't import from `src/data/` in pages. Going through `api.js` means only that one file changes when we connect the real API.
 
 ## Build order
 
