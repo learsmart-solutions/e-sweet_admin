@@ -1,7 +1,7 @@
 import { MENU } from "./menu";
 import { needsPack } from "../lib/packs";
 
-// Sample orders for Live orders, the Pickup counter, the rider app and
+// Sample orders for Live orders, the Pickup counter, the driver app and
 // receipts. Times are set relative to when the page loads so the board
 // always looks "live". Read them through src/lib/api.js, not directly.
 //
@@ -11,9 +11,9 @@ import { needsPack } from "../lib/packs";
 //   status              "Scheduled" | "Pending" | "Ready for dispatch" |
 //                       "Ready for pickup" | "On the way" | "Completed" |
 //                       "Cancelled"  (labels match StatusPill)
-//   isNew               not opened by staff yet (red outline + NEW)
-//   sentToKitchenAt     ISO time staff pressed "Send to kitchen", else null.
-//                       The order stays Pending until the chef marks it ready.
+//   isNew               not opened by an attendant yet (red outline + NEW)
+//   sentToKitchenAt     ISO time the attendant pressed "Send to kitchen", else
+//                       null. The order stays Pending until the chef marks it ready.
 //   placedAt            ISO time
 //   scheduledFor        ISO time, Scheduled orders only
 //   customerId, customer { name, phone }
@@ -21,11 +21,12 @@ import { needsPack } from "../lib/packs";
 //   items               [{ id, qty, name, options, price }]  price = line total
 //   note                kitchen note or ""
 //   payment             "Paid online" | "Pay on pickup" | "Paid at counter"
+//                       (deliveries are always paid online: drivers never take cash)
 //   walkIn, ticketNumber  Pickup counter orders: true and "029" (the number
 //                       called at the window). Their id is "W-029".
 //   paymentMethod       walk-ins: "cash" | "transfer" | "pos"
 //   subtotal, packs, deliveryFee, total   whole naira
-//   riderId             delivery orders once a rider is assigned
+//   riderId             delivery orders once a driver is assigned
 //   history             [{ status, at }]  for the timeline
 
 export const PACK_PRICE = 200;
@@ -240,6 +241,78 @@ export const ORDERS = [
     history: [
       { status: "Sent to kitchen", at: minutesAgo(17) },
       { status: "Ready for pickup", at: minutesAgo(2), by: "chef" },
+    ],
+  }),
+
+  // Musa's queue for the rider app: ES-1043 above is on the way, then
+  // these.
+  order({
+    id: "ES-1047",
+    minutes: 14,
+    type: "delivery",
+    status: "Ready for dispatch",
+    customerId: "c-bisi",
+    customer: { name: "Bisi O.", phone: "0800 000 0107" },
+    address: "7 Joju Road, Sango Otta",
+    landmark: "Yellow bungalow after the mosque",
+    items: [
+      { qty: 1, name: "Shawarma", options: "", price: 3000 },
+      { qty: 1, name: "Chapman", options: "50cl", price: 1500 },
+    ],
+    payment: "Paid online",
+    deliveryFee: 1400,
+    riderId: "r-musa",
+    history: [{ status: "Ready for dispatch", at: minutesAgo(3) }],
+  }),
+  order({
+    id: "ES-1049",
+    minutes: 40,
+    type: "delivery",
+    status: "Scheduled",
+    scheduledFor: minutesAgo(-75),
+    customerId: "c-kemi",
+    customer: { name: "Kemi A.", phone: "0800 000 0108" },
+    address: "Ota Industrial Estate, Gate 2",
+    landmark: "Ask for the canteen",
+    items: [{ qty: 3, name: "Asun rice", options: "", price: 12600 }],
+    payment: "Paid online",
+    deliveryFee: 1500,
+    riderId: "r-musa",
+  }),
+  order({
+    id: "ES-1033",
+    minutes: 150,
+    type: "delivery",
+    status: "Completed",
+    customerId: "c-emeka",
+    customer: { name: "Emeka N.", phone: "0800 000 0106" },
+    address: "3 Oju Ore Estate, Ota",
+    landmark: "Close to the market",
+    items: [{ qty: 1, name: "Pounded yam & egusi", options: "chicken", price: 4500 }],
+    payment: "Paid online",
+    deliveryFee: 1300,
+    riderId: "r-musa",
+    history: [
+      { status: "On the way", at: minutesAgo(130) },
+      { status: "Completed", at: minutesAgo(115) },
+    ],
+  }),
+  order({
+    id: "ES-1031",
+    minutes: 190,
+    type: "delivery",
+    status: "Completed",
+    customerId: "c-chioma",
+    customer: { name: "Chioma E.", phone: "0800 000 0103" },
+    address: "Covenant University, Hall 4",
+    landmark: "Main gate pickup",
+    items: [{ qty: 2, name: "LSS chicken", options: "", price: 8000 }],
+    payment: "Paid online",
+    deliveryFee: 1000,
+    riderId: "r-musa",
+    history: [
+      { status: "On the way", at: minutesAgo(170) },
+      { status: "Completed", at: minutesAgo(150) },
     ],
   }),
 ];

@@ -1,7 +1,7 @@
 import React from "react";
 import { STATUS_STYLES } from "./statusStyles";
 
-// Figma "Admin status pill" (444:10572). One pill for orders, riders and
+// Figma "Admin status pill" (444:10572). One pill for orders, drivers and
 // team members (see statusStyles.js for the list). The dot takes the text
 // colour.
 const StatusPill = ({ status, className = "" }) => (

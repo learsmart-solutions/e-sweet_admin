@@ -4,16 +4,25 @@ import { useSyncExternalStore } from "react";
 // localStorage until Olamide's backend issues real sessions (httpOnly
 // cookies), at which point `useSession` reads the server's answer instead.
 //
-// session = { name, phone, role: "admin" | "staff" | "rider" }
+// session = { id, name, phone, role: "admin" | "attendant" | "chef" | "driver" }
+// For drivers, `id` is their rider id (riders in the data and API; the
+// driver app reads its deliveries with it).
+//
+// Roles as settled on 4 Dec: attendants run the counter and live orders and
+// send each order to the kitchen; chefs see the kitchen and the menu and
+// mark orders ready; drivers only use the driver app. `homeName` is how
+// "Back to …" buttons name the role's home page.
 
 export const ROLES = {
-  admin: { label: "Admin", home: "/orders" },
-  staff: { label: "Staff", home: "/orders" },
-  rider: { label: "Rider", home: "/rider" },
+  admin: { label: "Admin", home: "/orders", homeName: "live orders" },
+  attendant: { label: "Attendant", home: "/orders", homeName: "live orders" },
+  chef: { label: "Chef", home: "/kitchen", homeName: "kitchen orders" },
+  driver: { label: "Driver", home: "/driver", homeName: "your deliveries" },
 };
 
 // One login for every role; each lands on its own home (Figma: Admin log in).
 export const homeFor = (role) => ROLES[role]?.home ?? "/login";
+export const homeNameFor = (role) => ROLES[role]?.homeName ?? "the dashboard";
 
 const STORAGE_KEY = "esweet-admin-session";
 

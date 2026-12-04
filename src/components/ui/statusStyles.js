@@ -11,7 +11,7 @@ export const STATUS_STYLES = {
   "On the way": "bg-tomato text-cream-light",
   Completed: "bg-leaf text-cream-light",
   Cancelled: "bg-ink text-cream-light",
-  // Riders
+  // Drivers
   Available: "bg-leaf text-cream-light",
   Offline: "bg-sand text-muted",
   // Team

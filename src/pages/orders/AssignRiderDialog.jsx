@@ -44,7 +44,8 @@ const AssignRiderDialog = ({ order, riders, busy, onPick, onClose }) => {
         <p className="text-sm text-muted">{order.address}</p>
         <ul className="flex flex-col gap-2">
           {riders.map((rider) => {
-            const free = rider.status === "Available";
+            // A driver already collecting another order isn't free yet.
+            const free = rider.status === "Available" && !rider.pickup;
             return (
               <li key={rider.id}>
                 <button
@@ -58,7 +59,9 @@ const AssignRiderDialog = ({ order, riders, busy, onPick, onClose }) => {
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="block font-bold">{rider.name}</span>
-                    <span className="block text-xs text-muted">{rider.bike}</span>
+                    <span className="block text-xs text-muted">
+                      {rider.pickup ? `Picking up ${rider.pickup.code}` : rider.bike}
+                    </span>
                   </span>
                   <StatusPill status={rider.status} />
                 </button>

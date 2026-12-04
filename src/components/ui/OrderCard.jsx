@@ -7,15 +7,15 @@ import bagIcon from "../../assets/icons/bag.svg";
 
 // Figma "Order card" (444:10876). One card per order on the Live orders
 // board. The main button moves the order on (e.g. Send to kitchen, Mark
-// collected); "Assign a rider" shows on delivery orders in the Ready
-// column. Deliveries have no "completed" button: the rider marks them
-// delivered in the rider app.
+// collected); "Assign a driver" shows on delivery orders in the Ready
+// column. Deliveries have no "completed" button: the driver marks them
+// delivered in the driver app.
 //
 // Props:
 //   order          an order from src/data/orders.js
 //   actionLabel    main button text; leave out for no button
 //   onAction       main button click
-//   onAssignRider  shows "Assign a rider" when set
+//   onAssignRider  shows "Assign a driver" when set
 //   onOpen         tapping the card (or its order code) opens its detail panel
 //   state          "default" | "new" (red outline, NEW tag) | "done" (faded)
 //   disabled       pauses both buttons (e.g. while the kitchen is offline)
@@ -132,7 +132,7 @@ const OrderCard = ({
           disabled={disabled}
           className={`${buttonStyles.ghost} relative z-10 w-full bg-cream-light/75`}
         >
-          Assign a rider
+          Assign a driver
         </button>
       )}
       {children}
