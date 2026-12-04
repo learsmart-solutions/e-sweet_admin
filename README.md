@@ -61,7 +61,7 @@ npm install
 npm run dev
 ```
 
-Until the real log in screen and backend exist, `/login` shows a **sample sign-in**: pick Admin, Attendant, Chef or Driver to see the dashboard as that role. The session is kept in the browser only.
+Staff log in at `/login` with their phone number and password, and land on their role's home page. Invited people activate their account at `/activate` (SMS code, then a password) and anyone can reset a forgotten password at `/forgot-password`. Until the backend exists these use a stand-in (`src/lib/auth.js`) with the sample accounts in `src/data/accounts.js`; in development the log in page lists them, and the code screens show the code that would have been texted. The session is kept in the browser only.
 
 Before opening a pull request, run `npm run lint` and `npm run build`. CI runs both on every pull request.
 
