@@ -1,4 +1,4 @@
-// Sample orders for Live orders, the Pickup counter, the rider app and
+// Sample orders for Live orders, the Pickup counter, the driver app and
 // receipts. Times are set relative to when the page loads so the board
 // always looks "live". Read them through src/lib/api.js, not directly.
 //
@@ -8,7 +8,7 @@
 //   status              "Scheduled" | "Pending" | "Ready for dispatch" |
 //                       "Ready for pickup" | "On the way" | "Completed" |
 //                       "Cancelled"  (labels match StatusPill)
-//   isNew               not opened by staff yet (red outline + NEW)
+//   isNew               not opened by an attendant yet (red outline + NEW)
 //   placedAt            ISO time
 //   scheduledFor        ISO time, Scheduled orders only
 //   customerId, customer { name, phone }
@@ -17,7 +17,7 @@
 //   note                kitchen note or ""
 //   payment             "Paid online" | "Pay on pickup" | "Paid at counter"
 //   subtotal, packs, deliveryFee, total   whole naira
-//   riderId             delivery orders once a rider is assigned
+//   riderId             delivery orders once a driver is assigned
 //   history             [{ status, at }]  for the timeline
 
 export const PACK_PRICE = 200;
