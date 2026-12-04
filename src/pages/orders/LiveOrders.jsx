@@ -165,7 +165,10 @@ const LiveOrders = ({ session }) => {
   const [cancelId, setCancelId] = useState(null);
   const [assignId, setAssignId] = useState(null);
   const [reason, setReason] = useState(CANCEL_REASONS[0]);
-  const [busyId, setBusyId] = useState(null);
+  // Orders with a save in flight. A set, so one card finishing doesn't
+  // re-enable another that is still saving.
+  const [busyIds, setBusyIds] = useState(() => new Set());
+  const isBusy = (id) => Boolean(id) && busyIds.has(id);
   const [toast, setToast] = useState(null);
   // Each toast gets a new id so the same message twice still restarts it.
   const toastCount = useRef(0);
@@ -230,7 +233,7 @@ const LiveOrders = ({ session }) => {
   // Every change goes through here so a dropped connection shows one clear
   // message instead of a stuck button.
   const run = async (id, work) => {
-    setBusyId(id);
+    setBusyIds((ids) => new Set(ids).add(id));
     try {
       await work();
       return true;
@@ -243,7 +246,11 @@ const LiveOrders = ({ session }) => {
       );
       return false;
     } finally {
-      setBusyId(null);
+      setBusyIds((ids) => {
+        const next = new Set(ids);
+        next.delete(id);
+        return next;
+      });
     }
   };
 
@@ -262,15 +269,15 @@ const LiveOrders = ({ session }) => {
     if (order.isNew) markOrderSeen(order.id).catch(() => {});
   };
 
+  // Only assigns: the order stays "Ready for dispatch" until the rider taps
+  // "Picked up" in the rider app, which moves it to "On the way". One
+  // request, so it can't half-finish.
   const pickRider = async (rider) => {
     const order = assigning;
-    const done = await run(order.id, async () => {
-      await assignRider(order.id, rider.id);
-      await updateOrderStatus(order.id, "On the way");
-    });
+    const done = await run(order.id, () => assignRider(order.id, rider.id));
     if (done) {
       setAssignId(null);
-      say(`${rider.name} is taking ${order.code} · customer notified`);
+      say(`${rider.name} will take ${order.code}`);
     }
   };
 
@@ -443,7 +450,7 @@ const LiveOrders = ({ session }) => {
                     now={now}
                     state={cardState(order)}
                     timeLabel={timeLabelFor(order)}
-                    disabled={paused || busyId === order.id}
+                    disabled={paused || isBusy(order.id)}
                     actionLabel={step?.label}
                     onAction={step ? () => moveOn(order, step) : undefined}
                     onAssignRider={
@@ -454,9 +461,17 @@ const LiveOrders = ({ session }) => {
                     onOpen={() => open(order)}
                   >
                     {inKitchen(order) && <KitchenWaiting />}
+                    {order.status === "Ready for dispatch" && rider && (
+                      <p className="flex items-center justify-center gap-2 rounded-full bg-sky/40 py-2.5 text-sm font-bold">
+                        <span aria-hidden="true" className="grid size-6 place-items-center rounded-full bg-ink font-display text-xs font-extrabold text-cream-light">
+                          {rider.name.charAt(0)}
+                        </span>
+                        Waiting for {rider.name} to pick up
+                      </p>
+                    )}
                     {order.status === "On the way" && rider && (
                       <p className="flex items-center justify-center gap-2 rounded-full bg-cream py-2.5 text-sm font-bold">
-                        <span className="grid size-6 place-items-center rounded-full bg-ink font-display text-xs font-extrabold text-cream-light">
+                        <span aria-hidden="true" className="grid size-6 place-items-center rounded-full bg-ink font-display text-xs font-extrabold text-cream-light">
                           {rider.name.charAt(0)}
                         </span>
                         {rider.name} is on the way
@@ -499,7 +514,7 @@ const LiveOrders = ({ session }) => {
       <OrderDetailPanel
         order={openOrder}
         rider={riderList.find((r) => r.id === openOrder?.riderId)}
-        disabled={paused || busyId === openOrder?.id}
+        disabled={paused || isBusy(openOrder?.id)}
         onClose={() => setOpenId(null)}
         onStep={moveOn}
         onCancel={startCancel}
@@ -511,7 +526,7 @@ const LiveOrders = ({ session }) => {
         confirmLabel="Cancel order"
         cancelLabel="Keep order"
         note="Can't be undone."
-        busy={busyId === cancelling?.id}
+        busy={isBusy(cancelling?.id)}
         onConfirm={confirmCancel}
         onCancel={() => setCancelId(null)}
         extra={
@@ -543,7 +558,7 @@ const LiveOrders = ({ session }) => {
       <AssignRiderDialog
         order={assigning}
         riders={riderList}
-        busy={busyId === assigning?.id}
+        busy={isBusy(assigning?.id)}
         onPick={pickRider}
         onClose={() => setAssignId(null)}
       />
