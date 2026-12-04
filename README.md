@@ -100,6 +100,7 @@ Open **`/kit`** in the running app to see every shared component with sample dat
 | `ui/CounterDishTile` | Counter dish tile | Pickup counter |
 | `ui/SidePanel` | Order detail drawer, Edit dish panel | Order, dish and customer panels |
 | `ui/ConfirmDialog` | Dialog | Cancelling, removing, deleting |
+| `ui/Toast` | Toast | "Marked ready", "Cancelled" and other confirmations |
 
 ### Sample data
 

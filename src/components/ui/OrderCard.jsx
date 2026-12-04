@@ -15,8 +15,11 @@ import bagIcon from "../../assets/icons/bag.svg";
 //   actionLabel    main button text; leave out for no button
 //   onAction       main button click
 //   onAssignRider  shows "Assign a driver" when set
-//   onOpen         clicking the order code opens its detail panel
+//   onOpen         tapping the card (or its order code) opens its detail panel
 //   state          "default" | "new" (red outline, NEW tag) | "done" (faded)
+//   disabled       pauses both buttons (e.g. while the kitchen is offline)
+//   timeLabel      replaces the waiting time top right ("For 13:30")
+//   children       extra lines under the buttons (e.g. "Musa is on the way")
 const OrderCard = ({
   order,
   actionLabel,
@@ -25,6 +28,9 @@ const OrderCard = ({
   onOpen,
   state = "default",
   now,
+  disabled = false,
+  timeLabel,
+  children,
 }) => {
   const isNew = state === "new";
   const isDone = state === "done";
@@ -33,7 +39,9 @@ const OrderCard = ({
   return (
     <article
       aria-label={`Order ${order.code}`}
-      className={`flex w-full flex-col gap-2.5 rounded-[18px] bg-cream-light p-3.5 ${
+      className={`relative flex w-full flex-col gap-2.5 rounded-[18px] bg-cream-light p-3.5 ${
+        onOpen ? "cursor-pointer transition-shadow hover:shadow-[0_6px_14px_rgba(21,19,18,0.08)]" : ""
+      } ${
         isNew
           ? "border-2 border-tomato shadow-[0_6px_9px_rgba(214,38,31,0.25)]"
           : "border border-sand"
@@ -41,10 +49,13 @@ const OrderCard = ({
     >
       <div className="flex items-center gap-1.5">
         {onOpen ? (
+          // The code is the real button; its ::after stretches over the
+          // whole card so a tap anywhere opens it (the counter is a touch
+          // screen). The action buttons sit above it with `relative z-10`.
           <button
             type="button"
             onClick={onOpen}
-            className="rounded font-display text-[17px] font-extrabold outline-none hover:underline focus-visible:ring-2 focus-visible:ring-tomato"
+            className="rounded font-display text-[17px] font-extrabold outline-none after:absolute after:inset-0 after:rounded-[18px] after:content-[''] hover:underline focus-visible:after:ring-2 focus-visible:after:ring-tomato"
           >
             {order.code}
           </button>
@@ -58,14 +69,19 @@ const OrderCard = ({
         )}
         <span className="ml-auto flex items-center gap-1 text-xs font-semibold text-muted">
           <img src={clockIcon} alt="" width="14" height="14" />
-          <span className="sr-only">Waiting </span>
-          {formatWaiting(order.placedAt, now)}
+          {timeLabel ?? (
+            <>
+              <span className="sr-only">Waiting </span>
+              {formatWaiting(order.placedAt, now)}
+            </>
+          )}
         </span>
       </div>
 
       <span className="flex w-fit items-center gap-1 rounded-full bg-cream px-2 py-[3px] text-xs font-bold">
         <img src={isDelivery ? truckIcon : bagIcon} alt="" width="13" height="13" />
         {isDelivery ? "Delivery" : "Pickup"}
+        {order.scheduledFor && " · Scheduled"}
       </span>
 
       <ul className="text-sm leading-5">
@@ -101,8 +117,8 @@ const OrderCard = ({
         <button
           type="button"
           onClick={onAction}
-          disabled={isDone}
-          className={`${buttonStyles.ink} w-full disabled:opacity-100`}
+          disabled={isDone || disabled}
+          className={`${buttonStyles.ink} relative z-10 w-full ${isDone ? "disabled:opacity-100" : ""}`}
         >
           {actionLabel}
         </button>
@@ -111,11 +127,13 @@ const OrderCard = ({
         <button
           type="button"
           onClick={onAssignRider}
-          className={`${buttonStyles.ghost} w-full bg-cream-light/75`}
+          disabled={disabled}
+          className={`${buttonStyles.ghost} relative z-10 w-full bg-cream-light/75`}
         >
           Assign a driver
         </button>
       )}
+      {children}
     </article>
   );
 };

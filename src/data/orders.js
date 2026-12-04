@@ -9,6 +9,8 @@
 //                       "Ready for pickup" | "On the way" | "Completed" |
 //                       "Cancelled"  (labels match StatusPill)
 //   isNew               not opened by an attendant yet (red outline + NEW)
+//   sentToKitchenAt     ISO time the attendant pressed "Send to kitchen", else
+//                       null. The order stays Pending until the chef marks it ready.
 //   placedAt            ISO time
 //   scheduledFor        ISO time, Scheduled orders only
 //   customerId, customer { name, phone }
@@ -41,6 +43,7 @@ const order = ({ id, minutes, items, type, deliveryFee = 0, ...rest }) => {
     isNew: false,
     note: "",
     riderId: null,
+    sentToKitchenAt: null,
     ...rest,
     history: [{ status: "Placed", at: minutesAgo(minutes) }, ...(rest.history ?? [])],
   };
@@ -67,10 +70,13 @@ export const ORDERS = [
   }),
   order({
     id: "ES-1050",
-    minutes: 3,
+    minutes: 6,
     type: "pickup",
     status: "Pending",
-    isNew: true,
+    // Already with the chef: the second Pending card shows "In the
+    // kitchen · waiting for the chef", as in Figma.
+    sentToKitchenAt: minutesAgo(4),
+    history: [{ status: "Sent to kitchen", at: minutesAgo(4) }],
     customerId: "c-chioma",
     customer: { name: "Chioma E.", phone: "0800 000 0103" },
     items: [
