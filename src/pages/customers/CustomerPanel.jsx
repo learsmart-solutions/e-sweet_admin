@@ -128,8 +128,12 @@ const CustomerPanel = ({ customer, onClose }) => {
               Message on WhatsApp
             </button>
           )}
+          {/* TODO(backend): the stand-in link is wa.me/234…, so the full
+              number is in the page. The real app opens the chat through the
+              server (see customersApi) so the number never reaches the
+              browser; then this line can say so. */}
           <p className="text-center text-xs text-muted">
-            Phone number is partly hidden. Tapping the button opens WhatsApp without showing it.
+            The phone number is partly hidden on screen. The button opens the chat in WhatsApp.
           </p>
         </>
       }

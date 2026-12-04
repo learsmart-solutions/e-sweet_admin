@@ -2,6 +2,7 @@ import { simulateRequest } from "./request";
 import { fetchCustomer, fetchCustomers, fetchOrders } from "./api";
 import { CUSTOMER_PROFILES } from "../data/customerProfiles";
 import { AUTOMATIONS } from "../data/automations";
+import { lagosDate, validateAutomation } from "../pages/customers/customerRules";
 
 // Stand-in API for the Customers page, kept out of api.js so it doesn't
 // collide with the other open pull requests that change that file. Like
@@ -12,22 +13,27 @@ import { AUTOMATIONS } from "../data/automations";
 //   numbers already masked ("0800 ••• 0101"). Staff never need the full
 //   number: "Message on WhatsApp" uses a link like
 //   /customers/:id/whatsapp that redirects to wa.me, so the number isn't
-//   in the page. Here the stand-in hands out the wa.me link directly.
+//   sent to the browser. Here the stand-in hands out the wa.me link
+//   directly, so the full number is in the link (and the status bar).
+//   TODO(backend): replace whatsappUrl with that redirect.
 // - GET /customers/:id returns the profile below with the order history.
 // - Automations: GET /automations, PATCH /automations/:id. The server
 //   checks the same things as validateAutomation (customerRules.js) and
 //   only sends between 10:00 and 18:00.
 
-const today = () => {
-  const now = new Date();
-  const pad = (n) => String(n).padStart(2, "0");
-  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-};
+// Orders on the board that were really placed: not cancelled, and not
+// scheduled for later. The last order and the drawer's history both use it.
+const isPlaced = (order) => order.status !== "Cancelled" && order.status !== "Scheduled";
 
-// Today's live orders count as their latest order.
+// Live orders move the last order up to the Lagos day the newest one was
+// placed, so an order still on the board after midnight is "Yesterday".
 const withLiveOrders = (customer, orders) => {
-  const live = orders.filter((order) => order.customerId === customer.id);
-  return live.length ? { ...customer, lastOrder: today() } : customer;
+  const newest = orders
+    .filter((order) => order.customerId === customer.id && isPlaced(order))
+    .map((order) => lagosDate(order.placedAt))
+    .sort()
+    .at(-1);
+  return newest && !(customer.lastOrder >= newest) ? { ...customer, lastOrder: newest } : customer;
 };
 
 const listFields = ({ id, name, phone, joined, orders, spent, lastOrder }) => ({
@@ -59,7 +65,7 @@ export const fetchCustomerDetail = async (id) => {
   const customer = await fetchCustomer(id);
   const profile = CUSTOMER_PROFILES[id] ?? { favourite: null, referred: 0, note: "", history: [] };
   const live = [...customer.recentOrders]
-    .filter((order) => order.status !== "Cancelled")
+    .filter(isPlaced)
     .sort((a, b) => b.placedAt.localeCompare(a.placedAt))
     .map((order) => ({
       code: order.code,
@@ -111,9 +117,11 @@ export const setAutomationOn = (id, on) =>
 export const saveAutomation = (id, changes) =>
   simulateRequest(() => {
     const automation = findAutomation(id);
+    // The dialog's checks (empty, too long, unknown placeholders like
+    // {name}). The real API must make them too.
+    const problems = validateAutomation(changes);
+    if (problems.message) throw new AutomationError("message", problems.message);
     const message = changes.message.trim();
-    if (!message) throw new AutomationError("message", "Write the message customers will get.");
-    if (message.length > 500) throw new AutomationError("message", "Keep it under 500 characters.");
     if (!automation.timings.some((option) => option.id === changes.timing)) {
       throw new AutomationError("timing", "Choose when it sends.");
     }

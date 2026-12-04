@@ -9,6 +9,8 @@ import { sentText, timingLabel } from "./customerRules";
 
 // One card in Figma's "Automated engagement" column (459:14945): icon,
 // name, when it sends, an on/off switch, and how many went out.
+// onToggle(on) only asks: the page confirms before turning on a message
+// that goes to a group of customers (see CustomersPage).
 
 const ICONS = { star: starIcon, user: userIcon, clock: clockIcon, gift: giftIcon };
 

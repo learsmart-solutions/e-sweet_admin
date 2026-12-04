@@ -3,6 +3,7 @@ import PageHeader from "../../components/PageHeader";
 import EmptyState from "../../components/EmptyState";
 import DataTable from "../../components/ui/DataTable";
 import Toast from "../../components/ui/Toast";
+import ConfirmDialog from "../../components/ui/ConfirmDialog";
 import { buttonStyles } from "../../components/buttonStyles";
 import useRequest from "../../hooks/useRequest";
 import { fetchAutomations, fetchCustomerList, setAutomationOn } from "../../lib/customersApi";
@@ -15,11 +16,13 @@ import AutomationDialog from "./AutomationDialog";
 import {
   SEGMENTS,
   filterCustomers,
+  lapsedCount,
   lastOrderText,
   maskPhone,
   segmentCounts,
   summaryText,
   tagFor,
+  timingLabel,
 } from "./customerRules";
 
 // Figma "Admin · Customers" (459:14815): the customer list with segment
@@ -135,7 +138,31 @@ const useAutomations = (say) => {
   return { ...request, list, pending, toggle, keep };
 };
 
-const AutomationsColumn = ({ automations, onEdit }) => {
+// Turning on a message that goes out to a group of customers at once
+// ("We miss you") asks first, with how many will get it. Turning one off,
+// or on for messages that follow each order, happens at once.
+const sendsToGroup = (automation) => automation.audience === "lapsed";
+
+const TurnOnDialog = ({ automation, customers, onConfirm, onCancel }) => {
+  const count = customers ? lapsedCount(customers, automation.timing) : null;
+  const who = count === null ? "customers" : `${count} ${count === 1 ? "customer" : "customers"}`;
+  const channel = automation.channel === "sms" ? "SMS" : "WhatsApp";
+  return (
+    <ConfirmDialog
+      open
+      title={`Send “${automation.name}” to ${who} who haven’t ordered lately?`}
+      confirmLabel="Turn on"
+      cancelLabel="Cancel"
+      note="You can turn it off any time."
+      onConfirm={onConfirm}
+      onCancel={onCancel}
+    >
+      {`They get it on ${channel}, ${timingLabel(automation).toLowerCase()}. ${automation.note}`.trim()}
+    </ConfirmDialog>
+  );
+};
+
+const AutomationsColumn = ({ automations, onToggle, onEdit }) => {
   let body;
   if (automations.status === "loading") {
     body = (
@@ -157,7 +184,7 @@ const AutomationsColumn = ({ automations, onEdit }) => {
             key={automation.id}
             automation={automation}
             busy={automation.id in automations.pending}
-            onToggle={(on) => automations.toggle(automation, on)}
+            onToggle={(on) => onToggle(automation, on)}
             onEdit={() => onEdit(automation)}
           />
         ))}
@@ -185,6 +212,7 @@ const CustomersPage = () => {
   const [query, setQuery] = useState("");
   const [openCustomer, setOpenCustomer] = useState(null);
   const [editing, setEditing] = useState(null);
+  const [turningOn, setTurningOn] = useState(null);
   const [toast, setToast] = useState(null);
   const clearToast = useCallback(() => setToast(null), []);
   const say = useCallback((message, tone = "success") => setToast({ id: Date.now(), message, tone }), []);
@@ -193,6 +221,11 @@ const CustomersPage = () => {
   const counts = useMemo(() => segmentCounts(all), [all]);
   const shown = useMemo(() => filterCustomers(all, { segment, query }), [all, segment, query]);
   const searching = query.trim().length > 0;
+
+  const toggleAutomation = (automation, on) => {
+    if (on && sendsToGroup(automation)) setTurningOn(automation);
+    else automations.toggle(automation, on);
+  };
 
   const showEveryone = () => {
     setQuery("");
@@ -256,8 +289,24 @@ const CustomersPage = () => {
 
       <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-6 min-[1400px]:grid-cols-[minmax(0,1fr)_340px]">
         <div className="min-w-0">{list}</div>
-        <AutomationsColumn automations={automations} onEdit={setEditing} />
+        <AutomationsColumn
+          automations={automations}
+          onToggle={toggleAutomation}
+          onEdit={setEditing}
+        />
       </div>
+
+      {turningOn && (
+        <TurnOnDialog
+          automation={turningOn}
+          customers={customers.data ? all : null}
+          onCancel={() => setTurningOn(null)}
+          onConfirm={() => {
+            setTurningOn(null);
+            automations.toggle(turningOn, true);
+          }}
+        />
+      )}
 
       {openCustomer && (
         <CustomerPanel
