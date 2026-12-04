@@ -8,7 +8,9 @@ import { buttonStyles } from "./components/buttonStyles";
 import ComingSoon from "./pages/ComingSoon";
 import DriverStandIn from "./pages/DriverStandIn";
 import NoPermission from "./pages/NoPermission";
-import SignInStandIn from "./pages/SignInStandIn";
+import LogInPage from "./pages/auth/LogInPage";
+import ActivatePage from "./pages/auth/ActivatePage";
+import ForgotPasswordPage from "./pages/auth/ForgotPasswordPage";
 
 // Moves to `to` after render; used for every redirect below so routing
 // stays a plain function of (route, session).
@@ -17,6 +19,13 @@ const Redirect = ({ to }) => {
     navigate(to, { replace: true });
   }, [to]);
   return null;
+};
+
+// Pages for people who aren't signed in. Signed-in people are sent home.
+const PUBLIC_PAGES = {
+  "/login": LogInPage,
+  "/activate": ActivatePage,
+  "/forgot-password": ForgotPasswordPage,
 };
 
 const NotFound = ({ role }) => (
@@ -38,8 +47,9 @@ const App = () => {
   const route = useRoute();
   const session = useSession();
 
-  if (route === "/login") {
-    return session ? <Redirect to={homeFor(session.role)} /> : <SignInStandIn />;
+  const PublicPage = PUBLIC_PAGES[route];
+  if (PublicPage) {
+    return session ? <Redirect to={homeFor(session.role)} /> : <PublicPage />;
   }
   if (!session) return <Redirect to="/login" />;
 
