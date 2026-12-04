@@ -111,9 +111,9 @@ export const ridersWithJobs = (riders, orders) =>
     const job = orders.find(
       (order) => order.riderId === rider.id && order.status === "On the way",
     );
-    if (job) return { ...rider, status: "On the way", job };
-    if (rider.status === "On the way") return { ...rider, status: "Available" };
-    return rider;
+    // fetchRiders works out the status; the board's copy of the orders can
+    // be a moment newer, so an order on the way wins.
+    return job ? { ...rider, status: "On the way", job } : rider;
   });
 
 // Nigerian 0803… numbers → 234803… for wa.me links.

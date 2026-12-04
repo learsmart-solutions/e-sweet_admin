@@ -63,7 +63,11 @@ const useRequest = (fetcher, deps = []) => {
     load();
   }, [load]);
 
-  return { ...state, reload };
+  // After saving something: resolves once the screen has the new data, so
+  // buttons can stay busy until then (no double taps on stale screens).
+  const refresh = useCallback(() => load({ keepOnError: true }), [load]);
+
+  return { ...state, reload, refresh };
 };
 
 export default useRequest;
