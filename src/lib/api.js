@@ -82,7 +82,7 @@ export const markOrderSeen = (id) =>
 export const assignRider = (orderId, riderId) =>
   simulateRequest(() => {
     const order = findOrThrow(db.orders, orderId, "Order");
-    findOrThrow(db.riders, riderId, "Rider");
+    findOrThrow(db.riders, riderId, "Driver");
     order.riderId = riderId;
     changed();
     return copy(order);

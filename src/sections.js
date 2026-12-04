@@ -5,6 +5,7 @@ import utensilsIcon from "./assets/icons/utensils.svg";
 import chartIcon from "./assets/icons/chart.svg";
 import usersIcon from "./assets/icons/users.svg";
 import shieldIcon from "./assets/icons/shield.svg";
+import flameIcon from "./assets/icons/flame.svg";
 import { lazy } from "react";
 
 const ComponentKit = lazy(() => import("./pages/ComponentKit"));
@@ -16,16 +17,17 @@ const ComponentKit = lazy(() => import("./pages/ComponentKit"));
 //   page: lazy(() => import("./pages/orders/LiveOrders")),
 // Until then the section shows a "coming soon" placeholder naming `owner`.
 //
-// `roles` follows the README's role table: Staff run orders, the counter
-// and the menu, and can view customers; only Admins see sales and the team.
-// Riders never see the dashboard; they use the rider app at /rider.
+// `roles` follows the README's role table: Attendants run orders, the
+// counter and the menu; Chefs see only the kitchen and the menu; only
+// Admins see sales, customers and the team. Drivers never see the
+// dashboard; they use the driver app at /driver.
 export const SECTIONS = [
   {
     id: "overview",
     path: "/overview",
     label: "Overview",
     icon: gridIcon,
-    roles: ["admin", "staff"],
+    roles: ["admin", "attendant"],
     owner: "Not designed yet",
   },
   {
@@ -34,7 +36,7 @@ export const SECTIONS = [
     label: "Orders",
     title: "Live orders",
     icon: listIcon,
-    roles: ["admin", "staff"],
+    roles: ["admin", "attendant"],
     owner: "Debby",
     // The red count in the sidebar (see useNavCounts).
     badge: "pendingOrders",
@@ -44,8 +46,19 @@ export const SECTIONS = [
     path: "/counter",
     label: "Pickup counter",
     icon: bagIcon,
-    roles: ["admin", "staff"],
+    roles: ["admin", "attendant"],
     owner: "Debby",
+  },
+  {
+    // The chef's home: orders the attendant sent to the kitchen, each with
+    // a Ready button (Figma Kitchen orders, 725:19141).
+    id: "kitchen",
+    path: "/kitchen",
+    label: "Kitchen orders",
+    icon: flameIcon,
+    roles: ["admin", "chef"],
+    // No owner yet: the placeholder says nobody is assigned.
+    owner: null,
   },
   {
     id: "menu",
@@ -53,7 +66,7 @@ export const SECTIONS = [
     label: "Menu",
     title: "Menu and stock",
     icon: utensilsIcon,
-    roles: ["admin", "staff"],
+    roles: ["admin", "attendant", "chef"],
     owner: "Aneeq",
   },
   {
@@ -69,7 +82,7 @@ export const SECTIONS = [
     path: "/customers",
     label: "Customers",
     icon: usersIcon,
-    roles: ["admin", "staff"],
+    roles: ["admin"],
     owner: "Aneeq",
   },
   {
@@ -86,7 +99,7 @@ export const SECTIONS = [
     id: "kit",
     path: "/kit",
     label: "Component kit",
-    roles: ["admin", "staff"],
+    roles: ["admin", "attendant"],
     owner: "Heritage",
     hidden: true,
     page: ComponentKit,

@@ -7,14 +7,14 @@ import bagIcon from "../../assets/icons/bag.svg";
 
 // Figma "Order card" (444:10876). One card per order on the Live orders
 // board. The main button moves the order on (Mark ready for dispatch /
-// pickup, then Mark completed / collected); "Assign a rider" shows on
+// pickup, then Mark completed / collected); "Assign a driver" shows on
 // delivery orders in the Ready column.
 //
 // Props:
 //   order          an order from src/data/orders.js
 //   actionLabel    main button text; leave out for no button
 //   onAction       main button click
-//   onAssignRider  shows "Assign a rider" when set
+//   onAssignRider  shows "Assign a driver" when set
 //   onOpen         clicking the order code opens its detail panel
 //   state          "default" | "new" (red outline, NEW tag) | "done" (faded)
 const OrderCard = ({
@@ -113,7 +113,7 @@ const OrderCard = ({
           onClick={onAssignRider}
           className={`${buttonStyles.ghost} w-full bg-cream-light/75`}
         >
-          Assign a rider
+          Assign a driver
         </button>
       )}
     </article>
