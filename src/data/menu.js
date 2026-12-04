@@ -54,6 +54,8 @@ export const MENU = [
     price: 4200,
     image: asunRice,
     stock: "in-stock",
+    // Same protein choices as the jollof.
+    proteins: PROTEINS,
     extras: RICE_EXTRAS,
   },
   {
