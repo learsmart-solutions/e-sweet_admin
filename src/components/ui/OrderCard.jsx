@@ -6,9 +6,10 @@ import truckIcon from "../../assets/icons/truck.svg";
 import bagIcon from "../../assets/icons/bag.svg";
 
 // Figma "Order card" (444:10876). One card per order on the Live orders
-// board. The main button moves the order on (Mark ready for dispatch /
-// pickup, then Mark completed / collected); "Assign a rider" shows on
-// delivery orders in the Ready column.
+// board. The main button moves the order on (e.g. Send to kitchen, Mark
+// collected); "Assign a rider" shows on delivery orders in the Ready
+// column. Deliveries have no "completed" button: the rider marks them
+// delivered in the rider app.
 //
 // Props:
 //   order          an order from src/data/orders.js
