@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useId } from "react";
 import { buttonStyles } from "../../components/buttonStyles";
 import { formatNaira } from "../../lib/format";
 import usersIcon from "../../assets/icons/users.svg";
@@ -8,6 +8,7 @@ import {
   PAYMENT_METHODS,
   kitchenNotes,
   linePrice,
+  phoneProblem,
   plateLabels,
   plateSummary,
 } from "./counterRules";
@@ -44,8 +45,12 @@ const PaymentIcon = ({ id }) =>
     </svg>
   );
 
-const Field = ({ icon, label, value, onChange, type = "text", inputMode }) => (
-  <label className="flex h-11 min-w-0 flex-1 items-center gap-2 rounded-xl bg-cream px-3 focus-within:ring-2 focus-within:ring-tomato">
+const Field = ({ icon, label, value, onChange, type = "text", inputMode, invalid, describedBy }) => (
+  <label
+    className={`flex h-11 min-w-0 flex-1 items-center gap-2 rounded-xl bg-cream px-3 focus-within:ring-2 focus-within:ring-tomato ${
+      invalid ? "ring-2 ring-tomato" : ""
+    }`}
+  >
     <img src={icon} alt="" width="14" height="14" className="size-3.5 shrink-0" />
     <span className="sr-only">{label}</span>
     <input
@@ -54,6 +59,8 @@ const Field = ({ icon, label, value, onChange, type = "text", inputMode }) => (
       value={value}
       onChange={(event) => onChange(event.target.value)}
       placeholder={label}
+      aria-invalid={invalid || undefined}
+      aria-describedby={describedBy}
       className="min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-muted"
     />
   </label>
@@ -102,6 +109,8 @@ const TicketPanel = ({
   const labels = plateLabels(lines);
   const notes = kitchenNotes(lines);
   const empty = lines.length === 0;
+  const phoneErrorId = useId();
+  const phoneError = phoneProblem(customer.phone);
 
   return (
     <aside
@@ -138,8 +147,15 @@ const TicketPanel = ({
           inputMode="tel"
           value={customer.phone}
           onChange={(phone) => onCustomerChange({ ...customer, phone })}
+          invalid={Boolean(phoneError)}
+          describedBy={phoneError ? phoneErrorId : undefined}
         />
       </div>
+      {phoneError && (
+        <p id={phoneErrorId} className="-mt-1 text-xs font-semibold text-tomato">
+          {phoneError}
+        </p>
+      )}
 
       <div className="-mx-1 flex min-h-0 flex-1 flex-col overflow-y-auto px-1">
         {empty ? (
@@ -241,7 +257,7 @@ const TicketPanel = ({
       <button
         type="button"
         onClick={onCharge}
-        disabled={empty || disabled}
+        disabled={empty || disabled || Boolean(phoneError)}
         className={`${buttonStyles.red} w-full text-[17px]`}
       >
         Charge {formatNaira(totals.total)} →

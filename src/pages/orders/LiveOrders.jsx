@@ -65,6 +65,24 @@ const chipClass = (selected) =>
 const roundButton =
   "grid size-12 shrink-0 place-items-center rounded-full border border-ink/20 bg-cream-light outline-none hover:bg-white focus-visible:ring-2 focus-visible:ring-tomato disabled:cursor-not-allowed disabled:opacity-50";
 
+// What the cancel dialog tells staff: who hears about it, and what to
+// refund. Walk-ins may have no phone, and money paid at the counter goes
+// back at the counter.
+const cancelText = (order) => {
+  const told = order.customer.phone
+    ? `${order.customer.name} will get a WhatsApp message that the order was cancelled.`
+    : `${order.customer.name} has no phone number, so tell them at the window.`;
+  const refund =
+    order.payment === "Paid online"
+      ? ` A refund of ${formatNaira(order.total)} is needed because it was paid online.`
+      : order.payment === "Paid at counter"
+        ? ` Give back ${formatNaira(order.total)} at the counter${
+            { cash: " in cash", transfer: " by transfer", pos: " as a refund on the POS" }[order.paymentMethod] ?? ""
+          }.`
+        : "";
+  return told + refund;
+};
+
 // ── Pieces ──────────────────────────────────────────────────────────────
 
 const OfflineBar = ({ lastUpdated, onRetry }) => (
@@ -533,9 +551,7 @@ const LiveOrders = ({ session, route }) => {
           </fieldset>
         }
       >
-        {cancelling?.customer.name} will get a WhatsApp message that the order was cancelled.
-        {cancelling?.payment === "Paid online" &&
-          ` A refund of ${formatNaira(cancelling.total)} is needed because it was paid online.`}
+        {cancelling && cancelText(cancelling)}
       </ConfirmDialog>
 
       <AssignRiderDialog
