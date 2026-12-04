@@ -1,6 +1,9 @@
 import { simulateRequest } from "./request";
 import { MENU } from "../data/menu";
-import { ORDERS } from "../data/orders";
+import { ORDERS, PACK_PRICE } from "../data/orders";
+
+// Take-away pack price, so pages can show "Take-away packs (3 × ₦200)".
+export { PACK_PRICE };
 import { CUSTOMERS, RIDERS, TEAM } from "../data/people";
 
 // Stand-in API. Every page reads and changes data through these functions
@@ -137,6 +140,71 @@ export const assignRider = (orderId, riderId) =>
 // Synchronous, for the sidebar's red count.
 export const countPendingOrders = () =>
   db.orders.filter((order) => order.status === "Pending").length;
+
+// ── Pickup counter (walk-ins) ───────────────────────────────────────────
+
+const pad = (n) => String(n).padStart(3, "0");
+
+// The number the next walk-in ticket will get ("032"). Synchronous so the
+// till can show "Ticket #W-032" before the order is placed; the real API
+// should hand out the number when the order is created.
+export const nextTicketNumber = () => {
+  const used = db.orders
+    .filter((order) => order.walkIn)
+    .map((order) => Number(order.ticketNumber));
+  return pad(Math.max(0, ...used) + 1);
+};
+
+// Places a walk-in order from the counter. It's paid at the window, so it
+// goes straight to the kitchen and shows on Live orders as
+// "Pickup · Walk-in" until the chef marks it ready.
+//
+//   items    [{ qty, name, options, price }]  price = line total
+//   packs    number of take-away packs
+//   payment  { method: "cash" | "transfer" | "pos", received?, change? }
+export const createWalkInOrder = ({ customer, items, packs, note, payment }) =>
+  simulateRequest(() => {
+    const ticketNumber = nextTicketNumber();
+    const id = `W-${ticketNumber}`;
+    const at = new Date().toISOString();
+    const subtotal = items.reduce((sum, item) => sum + item.price, 0);
+    const packsTotal = packs * PACK_PRICE;
+    const order = {
+      id,
+      code: `#${id}`,
+      ticketNumber,
+      walkIn: true,
+      type: "pickup",
+      status: "Pending",
+      isNew: false,
+      placedAt: at,
+      sentToKitchenAt: at,
+      customerId: null,
+      customer: {
+        name: customer.name?.trim() || "Walk-in",
+        phone: customer.phone?.trim() || "",
+      },
+      items: items.map((item, index) => ({ id: `${id}-${index}`, ...item })),
+      note: note ?? "",
+      payment: "Paid at counter",
+      paymentMethod: payment.method,
+      cashReceived: payment.received ?? null,
+      change: payment.change ?? null,
+      subtotal,
+      packs: packsTotal,
+      deliveryFee: 0,
+      total: subtotal + packsTotal,
+      riderId: null,
+      history: [
+        { status: "Placed", at },
+        { status: "Sent to kitchen", at },
+      ],
+    };
+    db.orders.unshift(order);
+    chefMarksReady(id, SAMPLE_CHEF_MS * 2);
+    changed();
+    return copy(order);
+  }, 500);
 
 // ── Menu ────────────────────────────────────────────────────────────────
 
