@@ -117,6 +117,26 @@ export const ridersWithJobs = (riders, orders) =>
     return rider;
   });
 
+// Straight-line distance in km between two { lat, lng } points.
+const distanceKm = (a, b) => {
+  const rad = (deg) => (deg * Math.PI) / 180;
+  const dLat = rad(b.lat - a.lat);
+  const dLng = rad(b.lng - a.lng);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLng / 2) ** 2;
+  return 6371 * 2 * Math.asin(Math.sqrt(h));
+};
+
+// Rough minutes to the drop-off for a bike in town (~18 km/h, roads ~1.3×
+// the straight line). A guide for staff, not a promise to the customer.
+export const minutesToDropOff = (fix, dropOff) =>
+  fix && dropOff ? Math.max(1, Math.round(((distanceKm(fix, dropOff) * 1.3) / 18) * 60)) : null;
+
+// Drop-off pins for drivers who are carrying an order.
+export const dropOffsFor = (drivers) =>
+  drivers
+    .filter((driver) => driver.job?.dropOff)
+    .map((driver) => ({ id: driver.job.id, code: driver.job.code, ...driver.job.dropOff }));
+
 // Nigerian 0803… numbers → 234803… for wa.me links.
 export const whatsappLink = (phone) =>
   `https://wa.me/${phone.replace(/\D/g, "").replace(/^0/, "234")}`;

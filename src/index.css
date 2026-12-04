@@ -22,6 +22,16 @@
   --color-sun: #ffb627;
 }
 
+/* Live dispatch map (components/LiveMap): brand font, and the OpenStreetMap
+   tiles warmed a little so they sit on the cream palette. */
+.live-map.leaflet-container {
+  font-family: var(--font-sans);
+  background: var(--color-sand);
+}
+.live-map .leaflet-tile-pane {
+  filter: sepia(0.22) saturate(0.85) brightness(1.02);
+}
+
 /* Toast slides up a little as it appears (components/ui/Toast). */
 @keyframes toast-in {
   from {
