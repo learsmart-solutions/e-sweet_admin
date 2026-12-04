@@ -112,9 +112,14 @@ export const ridersWithJobs = (riders, orders) =>
     const job = orders.find(
       (order) => order.riderId === rider.id && order.status === "On the way",
     );
+    // fetchRiders works out the status; the board's copy of the orders can
+    // be a moment newer, so an order on the way wins.
     if (job) return { ...rider, status: "On the way", job };
-    if (rider.status === "On the way") return { ...rider, status: "Available" };
-    return rider;
+    // Assigned but not picked up yet: still at the kitchen, not free.
+    const pickup = orders.find(
+      (order) => order.riderId === rider.id && order.status === "Ready for dispatch",
+    );
+    return pickup ? { ...rider, pickup } : rider;
   });
 
 // Straight-line distance in km between two { lat, lng } points.

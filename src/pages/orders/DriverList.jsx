@@ -30,6 +30,7 @@ const detail = (driver, now) => {
     const eta = minutesToDropOff(driver.fix, driver.job.dropOff);
     return `${driver.job.code}${eta ? ` · ${eta} min to drop-off` : ""}`;
   }
+  if (driver.pickup) return `Picking up ${driver.pickup.code} at the kitchen`;
   return "No order · at the kitchen";
 };
 
