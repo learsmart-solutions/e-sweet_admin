@@ -124,24 +124,29 @@ const OrderDetailPanel = ({ order, rider, disabled, onClose, onStep, onCancel })
             <div className="flex flex-wrap items-start gap-2">
               <div className="min-w-0 flex-1">
                 <p className="font-bold">{order.customer.name}</p>
-                <p className="text-sm text-muted">{order.customer.phone}</p>
+                <p className="text-sm text-muted">{order.customer.phone || "No phone number"}</p>
               </div>
-              <a
-                href={`tel:${order.customer.phone.replace(/\s+/g, "")}`}
-                className="inline-flex min-h-9 items-center gap-1.5 rounded-full border-2 border-ink bg-cream-light px-3 text-[13px] font-bold outline-none hover:bg-white focus-visible:ring-2 focus-visible:ring-tomato"
-              >
-                <img src={phoneIcon} alt="" width="14" height="14" />
-                Call
-              </a>
-              <a
-                href={whatsappLink(order.customer.phone)}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-leaf px-3 text-[13px] font-bold text-cream-light outline-none hover:brightness-110 focus-visible:ring-2 focus-visible:ring-tomato"
-              >
-                <img src={whatsappIcon} alt="" width="16" height="16" className="brightness-0 invert" />
-                WhatsApp
-              </a>
+              {/* Walk-ins don't have to give a number; no links that go nowhere. */}
+              {order.customer.phone && (
+                <>
+                  <a
+                    href={`tel:${order.customer.phone.replace(/\s+/g, "")}`}
+                    className="inline-flex min-h-9 items-center gap-1.5 rounded-full border-2 border-ink bg-cream-light px-3 text-[13px] font-bold outline-none hover:bg-white focus-visible:ring-2 focus-visible:ring-tomato"
+                  >
+                    <img src={phoneIcon} alt="" width="14" height="14" />
+                    Call
+                  </a>
+                  <a
+                    href={whatsappLink(order.customer.phone)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-leaf px-3 text-[13px] font-bold text-cream-light outline-none hover:brightness-110 focus-visible:ring-2 focus-visible:ring-tomato"
+                  >
+                    <img src={whatsappIcon} alt="" width="16" height="16" className="brightness-0 invert" />
+                    WhatsApp
+                  </a>
+                </>
+              )}
             </div>
             {delivery && order.address && (
               <div className="flex gap-2">
