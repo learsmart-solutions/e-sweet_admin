@@ -48,7 +48,10 @@ const failures = new Map(); // phone → { count, lockedUntil }
 const codes = new Map(); // `${purpose}:${phone}` → { code, sentAt, expiresAt, tries }
 
 const findAccount = (phone) => accounts.find((account) => account.phone === phone);
+// `id` is the team member's or rider's id; the driver app (PR #6) reads a
+// driver's deliveries with it.
 const sessionFor = (account) => ({
+  id: account.id,
   name: account.name,
   phone: `0${account.phone}`,
   role: account.role,
