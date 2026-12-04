@@ -11,6 +11,7 @@ import { lazy } from "react";
 const ComponentKit = lazy(() => import("./pages/ComponentKit"));
 const LiveOrders = lazy(() => import("./pages/orders/LiveOrders.jsx"));
 const PickupCounter = lazy(() => import("./pages/counter/PickupCounter.jsx"));
+const TeamRoles = lazy(() => import("./pages/team/TeamRoles.jsx"));
 
 // The one list of dashboard sections. The sidebar, routing and permission
 // checks all read it, so a section is added here and nowhere else.
@@ -97,6 +98,7 @@ export const SECTIONS = [
     icon: shieldIcon,
     roles: ["admin"],
     owner: "Aneeq",
+    page: TeamRoles,
   },
   {
     // Every shared component with sample data, to check against Figma.

@@ -1,6 +1,6 @@
 import React from "react";
 import { Link } from "../../lib/router";
-import MapPlaceholder from "./MapPlaceholder";
+import DeliveryMap from "./DeliveryMap";
 import { bigButton, internationalPhone, itemCount, itemsLine } from "./riderStyles";
 import pinIcon from "../../assets/rider/pin.svg";
 import phoneIcon from "../../assets/rider/phone.svg";
@@ -39,7 +39,7 @@ const DeliveryScreen = ({ order, riderName, busy, onPickedUp, onDelivered, showB
         <p className="text-[15px] font-bold text-muted">{itemCount(order.items)} items</p>
       </div>
 
-      <MapPlaceholder riderName={riderName} />
+      <DeliveryMap order={order} riderName={riderName} />
 
       <section aria-label="Customer" className="flex flex-col gap-1.5 rounded-[18px] bg-cream-light p-3.5">
         <p className="font-display text-xl font-extrabold">{order.customer.name}</p>

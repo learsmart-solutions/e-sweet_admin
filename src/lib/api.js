@@ -5,6 +5,10 @@ import { ORDERS, PACK_PRICE } from "../data/orders";
 // Take-away pack price, so pages can show "Take-away packs (3 × ₦200)".
 export { PACK_PRICE };
 import { CUSTOMERS, RIDERS, TEAM } from "../data/people";
+import { ADDRESS_POINTS, KITCHEN, RIDER_START } from "../data/places";
+
+// Where the kitchen is, for the dispatch map.
+export const KITCHEN_LOCATION = KITCHEN;
 
 // Stand-in API. Every page reads and changes data through these functions
 // only, so when Olamide's API is ready we swap the insides of this file
@@ -15,8 +19,16 @@ import { CUSTOMERS, RIDERS, TEAM } from "../data/people";
 // reloaded. Anything that changes data tells subscribers, so every open
 // page (and the sidebar count) updates; useRequest does this for you.
 
+// Delivery orders carry their drop-off pin (`dropOff: { lat, lng }`), as the
+// real API should from the checkout map. Unknown sample addresses fall back
+// to a point near the kitchen.
+const withDropOff = (order) =>
+  order.type === "delivery"
+    ? { ...order, dropOff: ADDRESS_POINTS[order.address] ?? { lat: KITCHEN.lat + 0.004, lng: KITCHEN.lng + 0.004 } }
+    : order;
+
 const db = {
-  orders: structuredClone(ORDERS),
+  orders: structuredClone(ORDERS).map(withDropOff),
   menu: structuredClone(MENU),
   customers: structuredClone(CUSTOMERS),
   team: structuredClone(TEAM),
@@ -232,6 +244,101 @@ export const fetchCustomer = (id) =>
 
 export const fetchTeam = () => simulateRequest(() => copy(db.team));
 
+// ── Team & roles ────────────────────────────────────────────────────────
+
+// Everyone who can log in: the team (admin, attendant, chef) and the
+// drivers, who live in `riders` until the backend renames it.
+// person = { id, name, phone, role, status: "Active" | "Invited", lastSeen }
+const driverAsPerson = (rider) => ({
+  id: rider.id,
+  name: rider.name,
+  phone: rider.phone,
+  role: "driver",
+  status: rider.invited ? "Invited" : "Active",
+  lastSeen: rider.invited ? "Not joined yet" : rider.online ? "Online now" : "Offline",
+});
+
+const everyone = () => [...db.team, ...db.riders.map(driverAsPerson)];
+
+export const fetchPeople = () => simulateRequest(() => copy(everyone()));
+
+export class PhoneInUseError extends Error {
+  constructor(name) {
+    super(`This number is already used by ${name}`);
+    this.name = "PhoneInUseError";
+  }
+}
+
+const checkPhoneFree = (phone, exceptId) => {
+  const clash = everyone().find((p) => p.id !== exceptId && digits(p.phone) === digits(phone));
+  if (clash) throw new PhoneInUseError(clash.name);
+};
+
+let personCount = 0;
+const newPersonId = (role) => {
+  personCount += 1;
+  return `${role === "driver" ? "r" : "t"}-new-${personCount}`;
+};
+
+// Drivers are stored as riders; everyone else in the team list.
+const storePerson = ({ id, name, phone, role, status, lastSeen }) => {
+  if (role === "driver") {
+    db.riders.push({ id, name, phone, bike: "", online: false, invited: status === "Invited" });
+  } else {
+    db.team.push({ id, name, phone, role, status, lastSeen });
+  }
+};
+
+const takePerson = (id) => {
+  const teamIndex = db.team.findIndex((p) => p.id === id);
+  if (teamIndex !== -1) return db.team.splice(teamIndex, 1)[0];
+  const riderIndex = db.riders.findIndex((r) => r.id === id);
+  if (riderIndex !== -1) return driverAsPerson(db.riders.splice(riderIndex, 1)[0]);
+  throw new NotFoundError("Team member");
+};
+
+// Sends an SMS with a link to set a password (48 hours). Stand-in: just
+// adds them as Invited.
+export const inviteTeamMember = ({ name, phone, role }) =>
+  simulateRequest(() => {
+    checkPhoneFree(phone);
+    const person = { id: newPersonId(role), name: name.trim(), phone: phone.trim(), role, status: "Invited", lastSeen: "Not joined yet" };
+    storePerson(person);
+    changed();
+    return copy(person);
+  }, 500);
+
+export const resendInvite = (id) =>
+  simulateRequest(() => {
+    const person = everyone().find((p) => p.id === id);
+    if (!person) throw new NotFoundError("Team member");
+    return copy(person);
+  }, 400);
+
+// Changing role between the team and driver moves them across: a driver
+// made attendant is signed out of the driver app and into the dashboard.
+export const updateTeamMember = (id, { name, phone, role }) =>
+  simulateRequest(() => {
+    checkPhoneFree(phone, id);
+    const before = takePerson(id);
+    const keepId = (before.role === "driver") === (role === "driver");
+    const person = { ...before, id: keepId ? id : newPersonId(role), name: name.trim(), phone: phone.trim(), role };
+    storePerson(person);
+    changed();
+    return copy(person);
+  }, 400);
+
+export const removeTeamMember = (id) =>
+  simulateRequest(() => {
+    const person = takePerson(id);
+    // Their deliveries go back to "no driver" so someone else can take them.
+    db.orders.forEach((order) => {
+      if (order.riderId === id && order.status !== "Completed") order.riderId = null;
+    });
+    changed();
+    return copy(person);
+  }, 400);
+
 // ── Riders ──────────────────────────────────────────────────────────────
 
 // A rider's queue, in the order they'll handle it.
@@ -307,3 +414,60 @@ export const riderLogIn = (phone) =>
     if (!rider) throw new WrongLoginError();
     return { id: rider.id, name: rider.name, phone: rider.phone, role: "driver" };
   }, 500);
+
+// ── Live driver locations ───────────────────────────────────────────────
+
+// Each driver's last GPS fix: { riderId, lat, lng, at }. The real driver
+// app sends its position every few seconds; until then this stand-in moves
+// a driver who is on the way a little towards the drop-off, keeps available
+// drivers at the kitchen, and lets an offline driver's fix go stale.
+const LOCATION_TICK_MS = 3000;
+const STEP = 0.06; // share of the remaining distance covered per tick
+
+const minutesAgoIso = (minutes) => new Date(Date.now() - minutes * 60000).toISOString();
+
+const fixes = Object.fromEntries(
+  Object.entries(RIDER_START).map(([riderId, start]) => [
+    riderId,
+    { riderId, lat: start.lat, lng: start.lng, at: minutesAgoIso(start.minutesAgo) },
+  ]),
+);
+
+const moveFixes = () => {
+  const now = new Date().toISOString();
+  db.riders.forEach((rider) => {
+    const fix = fixes[rider.id] ?? { riderId: rider.id, lat: KITCHEN.lat, lng: KITCHEN.lng, at: now };
+    fixes[rider.id] = fix;
+    if (!rider.online) return; // no signal: the last fix stays and ages
+    const carrying = db.orders.find((o) => o.riderId === rider.id && o.status === "On the way");
+    const target = carrying?.dropOff ?? KITCHEN;
+    fix.lat += (target.lat - fix.lat) * STEP;
+    fix.lng += (target.lng - fix.lng) * STEP;
+    fix.at = now;
+  });
+};
+
+const locationWatchers = new Set();
+let locationTimer = null;
+
+// Calls `onUpdate(fixes)` straight away and then whenever positions change.
+// Returns a function that stops watching. Works offline too: the map keeps
+// the last fixes it got.
+export const watchRiderLocations = (onUpdate) => {
+  locationWatchers.add(onUpdate);
+  onUpdate(copy(Object.values(fixes)));
+  if (!locationTimer) {
+    locationTimer = setInterval(() => {
+      moveFixes();
+      const snapshot = Object.values(fixes);
+      locationWatchers.forEach((watcher) => watcher(copy(snapshot)));
+    }, LOCATION_TICK_MS);
+  }
+  return () => {
+    locationWatchers.delete(onUpdate);
+    if (locationWatchers.size === 0) {
+      clearInterval(locationTimer);
+      locationTimer = null;
+    }
+  };
+};
