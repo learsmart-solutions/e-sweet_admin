@@ -9,6 +9,7 @@ import flameIcon from "./assets/icons/flame.svg";
 import { lazy } from "react";
 
 const ComponentKit = lazy(() => import("./pages/ComponentKit"));
+const MenuPage = lazy(() => import("./pages/menu/MenuPage"));
 
 // The one list of dashboard sections. The sidebar, routing and permission
 // checks all read it, so a section is added here and nowhere else.
@@ -67,7 +68,8 @@ export const SECTIONS = [
     title: "Menu and stock",
     icon: utensilsIcon,
     roles: ["admin", "attendant", "chef"],
-    owner: "Aneeq",
+    owner: "Heritage",
+    page: MenuPage,
   },
   {
     id: "analytics",
