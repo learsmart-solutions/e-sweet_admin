@@ -4,7 +4,7 @@ import { formatNaira } from "../../lib/format";
 // how many take-away packs it needs and what gets sent to the kitchen.
 //
 // A ticket line is one of:
-//   { key, dishId, kind: "plate", proteinId, sideIds: [], note }
+//   { key, dishId, kind: "plate", proteinIds: [], sideIds: [], note }
 //       a dish with choices; each plate is its own line (P1, P2…)
 //   { key, dishId, kind: "qty", qty }
 //       a dish with no choices (drinks, sides), counted
@@ -39,30 +39,35 @@ export const newKey = () => {
   return `line-${keyCount}`;
 };
 
-export const emptyPlate = () => ({ proteinId: null, sideIds: [], note: "" });
+// A plate can have more than one protein (e.g. chicken and turkey); each
+// one adds its price.
+export const emptyPlate = () => ({ proteinIds: [], sideIds: [], note: "" });
 
-export const platePrice = (dish, plate) => {
-  const protein = dish.proteins?.find((p) => p.id === plate.proteinId);
-  const sides = (dish.extras ?? []).filter((side) => plate.sideIds.includes(side.id));
-  return dish.price + (protein?.price ?? 0) + sides.reduce((sum, side) => sum + side.price, 0);
-};
+const pickedProteins = (dish, plate) =>
+  (dish.proteins ?? []).filter((protein) => plate.proteinIds.includes(protein.id));
 
-// "Turkey · Dodo, Boiled egg", or "No sides added".
+const pickedSides = (dish, plate) =>
+  (dish.extras ?? []).filter((side) => plate.sideIds.includes(side.id));
+
+const sumPrices = (options) => options.reduce((sum, option) => sum + option.price, 0);
+
+export const platePrice = (dish, plate) =>
+  dish.price + sumPrices(pickedProteins(dish, plate)) + sumPrices(pickedSides(dish, plate));
+
+// "Chicken, Turkey · Dodo, Boiled egg", or "No sides added".
 export const plateSummary = (dish, plate) => {
-  const protein = dish.proteins?.find((p) => p.id === plate.proteinId);
-  const sides = (dish.extras ?? [])
-    .filter((side) => plate.sideIds.includes(side.id))
-    .map((side) => side.name);
+  const proteins = pickedProteins(dish, plate).map((protein) => protein.name);
+  const sides = pickedSides(dish, plate).map((side) => side.name);
   const parts = [];
-  if (protein) parts.push(protein.name);
+  if (proteins.length) parts.push(proteins.join(", "));
   if (sides.length) parts.push(sides.join(", "));
   if (!parts.length) return dish.proteins?.length ? "Pick a protein" : "No sides added";
   return parts.join(" · ");
 };
 
-// A plate is ready to add once its required protein is picked.
+// A plate is ready to add once at least one protein is picked.
 export const plateComplete = (dish, plate) =>
-  !dish.proteins?.length || Boolean(plate.proteinId);
+  !dish.proteins?.length || plate.proteinIds.length > 0;
 
 export const linePrice = (dish, line) =>
   line.kind === "plate" ? platePrice(dish, line) : dish.price * line.qty;

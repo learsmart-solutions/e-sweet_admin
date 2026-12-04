@@ -168,7 +168,7 @@ const TicketPanel = ({
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-semibold">{dish.name}</p>
                     {plate && (
-                      <p className={`truncate text-xs ${line.proteinId || line.sideIds.length ? "text-tomato" : "text-muted"}`}>
+                      <p className={`truncate text-xs ${line.proteinIds.length || line.sideIds.length ? "text-tomato" : "text-muted"}`}>
                         {plateSummary(dish, line)}
                       </p>
                     )}

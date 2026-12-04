@@ -61,6 +61,16 @@ const PlateDialog = ({ dish, initialPlates, startAt, editingExisting, onSave, on
   const updatePlate = (patch) =>
     setPlates((current) => current.map((p, i) => (i === active ? { ...p, ...patch } : p)));
 
+  // Proteins are checkboxes: a plate can have more than one.
+  const toggleProtein = (proteinId) => {
+    const has = plate.proteinIds.includes(proteinId);
+    updatePlate({
+      proteinIds: has
+        ? plate.proteinIds.filter((id) => id !== proteinId)
+        : [...plate.proteinIds, proteinId],
+    });
+  };
+
   const toggleSide = (sideId) => {
     const has = plate.sideIds.includes(sideId);
     if (!has && plate.sideIds.length >= MAX_SIDES) return;
@@ -78,8 +88,8 @@ const PlateDialog = ({ dish, initialPlates, startAt, editingExisting, onSave, on
   };
 
   const sameAsFirst = () => {
-    const { proteinId, sideIds } = plates[0];
-    updatePlate({ proteinId, sideIds: [...sideIds] });
+    const { proteinIds, sideIds } = plates[0];
+    updatePlate({ proteinIds: [...proteinIds], sideIds: [...sideIds] });
   };
 
   const count = plates.length;
@@ -191,19 +201,18 @@ const PlateDialog = ({ dish, initialPlates, startAt, editingExisting, onSave, on
             <legend className="mb-2 flex w-full items-center justify-between">
               <span className="font-display text-base font-extrabold">Protein</span>
               <span className="rounded-full bg-tomato px-2 py-0.5 text-[11px] font-bold text-cream-light">
-                Required · pick 1
+                Required · pick at least 1
               </span>
             </legend>
             {proteins.map((protein) => (
               <OptionRow
                 key={protein.id}
-                type="radio"
-                name={`protein-${active}`}
+                type="checkbox"
                 label={protein.name}
                 price={protein.price}
-                checked={plate.proteinId === protein.id}
+                checked={plate.proteinIds.includes(protein.id)}
                 disabled={!isAvailable(protein)}
-                onChange={() => updatePlate({ proteinId: protein.id })}
+                onChange={() => toggleProtein(protein.id)}
               />
             ))}
           </fieldset>

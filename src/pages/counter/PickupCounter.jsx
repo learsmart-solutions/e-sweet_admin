@@ -139,7 +139,7 @@ const PickupCounter = ({ route }) => {
         key: plate.key ?? newKey(),
         dishId,
         kind: "plate",
-        proteinId: plate.proteinId,
+        proteinIds: plate.proteinIds,
         sideIds: plate.sideIds,
         note: plate.note,
       }));
@@ -258,7 +258,7 @@ const PickupCounter = ({ route }) => {
     ? (() => {
         const existing = lines
           .filter((l) => l.dishId === editingDish.id && l.kind === "plate")
-          .map(({ key, proteinId, sideIds, note }) => ({ key, proteinId, sideIds, note }));
+          .map(({ key, proteinIds, sideIds, note }) => ({ key, proteinIds, sideIds, note }));
         return plateEdit.existing ? existing : [...existing, emptyPlate()];
       })()
     : [];
