@@ -4,7 +4,8 @@ import { useSyncExternalStore } from "react";
 // localStorage until Olamide's backend issues real sessions (httpOnly
 // cookies), at which point `useSession` reads the server's answer instead.
 //
-// session = { name, phone, role: "admin" | "staff" | "rider" }
+// session = { id, name, phone, role: "admin" | "staff" | "rider" }
+// For riders, `id` is their rider id (used by the rider app).
 
 export const ROLES = {
   admin: { label: "Admin", home: "/orders" },
