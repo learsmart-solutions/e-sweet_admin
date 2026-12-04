@@ -16,6 +16,7 @@ import {
   phoneError,
   toNational,
   triesText,
+  waitText,
 } from "./authRules";
 import { useCountdown } from "./useCountdown";
 
@@ -34,13 +35,25 @@ const FAILED_MESSAGE = "Something went wrong on our side. Try again in a moment.
 
 const isAuth = (error, reason) => error instanceof AuthError && error.reason === reason;
 
+// The limits per number (see auth.js), shown under whichever box is open.
+const limitProblem = (error) => {
+  const wait = () => waitText(error.retryAt - Date.now());
+  if (isAuth(error, "send-limit")) {
+    return `We’ve sent too many codes to this number. Try again in ${wait()}.`;
+  }
+  if (isAuth(error, "code-limit")) {
+    return `Too many wrong codes today, so this number is paused. Try again in ${wait()}, or ask the Admin for help.`;
+  }
+  return null;
+};
+
 // Problems with the code, shown under the code box.
 const codeProblem = (error) => {
   if (isAuth(error, "wrong-code")) return `That code isn’t right. ${triesText(error.triesLeft)}.`;
   if (isAuth(error, "expired")) return "This code has expired. Send a new one below.";
   if (isAuth(error, "too-many-codes")) return "Too many wrong codes. Send a new one below.";
   if (isAuth(error, "no-code")) return "There’s no code for this number yet. Send one below.";
-  return null;
+  return limitProblem(error);
 };
 
 // The number from the link (?phone=8035550101), if there is a valid one.
@@ -104,7 +117,7 @@ const SmsCodeFlow = ({ purpose, copy, startWithPhone, phoneErrorFor, startAtCode
         setCode("");
         setStep("code");
       } catch (error) {
-        const message = phoneErrorFor?.(error);
+        const message = phoneErrorFor?.(error) ?? limitProblem(error);
         if (message) {
           setErrors({ phone: message });
           phoneRef.current?.focus();
@@ -146,6 +159,7 @@ const SmsCodeFlow = ({ purpose, copy, startWithPhone, phoneErrorFor, startAtCode
       } catch (error) {
         const message = phoneErrorFor?.(error);
         if (isAuth(error, "too-soon")) setResendAt(error.retryAt);
+        else if (limitProblem(error)) setErrors({ code: limitProblem(error) });
         else if (message) {
           // e.g. the number has no invite, or is already active.
           setStep("phone");
