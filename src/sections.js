@@ -12,6 +12,7 @@ const ComponentKit = lazy(() => import("./pages/ComponentKit"));
 const LiveOrders = lazy(() => import("./pages/orders/LiveOrders.jsx"));
 const PickupCounter = lazy(() => import("./pages/counter/PickupCounter.jsx"));
 const TeamRoles = lazy(() => import("./pages/team/TeamRoles.jsx"));
+const KitchenOrders = lazy(() => import("./pages/kitchen/KitchenOrders.jsx"));
 
 // The one list of dashboard sections. The sidebar, routing and permission
 // checks all read it, so a section is added here and nowhere else.
@@ -63,8 +64,10 @@ export const SECTIONS = [
     label: "Kitchen orders",
     icon: flameIcon,
     roles: ["admin", "chef"],
-    // No owner yet: the placeholder says nobody is assigned.
-    owner: null,
+    owner: "Debby",
+    // The red count: orders waiting to be cooked (see useNavCounts).
+    badge: "toCook",
+    page: KitchenOrders,
   },
   {
     id: "menu",
