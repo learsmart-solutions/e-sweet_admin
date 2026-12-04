@@ -153,22 +153,17 @@ export const dishFromForm = (form) => {
 export const isDirty = (form, original) =>
   JSON.stringify(dishFromForm(form)) !== JSON.stringify(dishFromForm(original));
 
-const slug = (text) =>
-  text
-    .toLowerCase()
-    .normalize("NFKD")
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-|-$/g, "");
-
 // A new protein or extra typed on a dish. If the menu already has one with
 // that name it reuses its id and stock, so "Chicken" sold out on the
-// Proteins & extras card covers this dish too.
+// Proteins & extras card covers this dish too. Otherwise id is null and
+// saveDish() picks one that no other option on the menu uses, so "Goat"
+// can't take the id of "Goat meat" and share its stock.
 export const newOption = (name, price, known = []) => {
   const trimmed = name.trim();
   const match = known.find((option) => option.name.toLowerCase() === trimmed.toLowerCase());
   return {
     key: newKey(),
-    id: match?.id ?? (slug(trimmed) || newKey()),
+    id: match?.id ?? null,
     name: match?.name ?? trimmed,
     price,
     stock: match?.stock ?? "in-stock",

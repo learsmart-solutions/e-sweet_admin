@@ -173,7 +173,7 @@ const OptionsBox = ({ title, badge, addLabel, options, known, errors, idFor, onC
       {options.length === 0 && !adding && (
         <p className="text-xs text-muted">
           {title === "Protein"
-            ? "Leave this empty if there's no protein to choose."
+            ? "Leave this empty if there's no protein to choose. Add some and the customer picks at least 1."
             : "Leave this empty if there are no extras."}
         </p>
       )}
@@ -250,6 +250,7 @@ const OptionsBox = ({ title, badge, addLabel, options, known, errors, idFor, onC
                 maxLength={40}
                 placeholder={title === "Protein" ? "e.g. Fish" : "e.g. Coleslaw"}
                 aria-invalid={Boolean(draftError)}
+                aria-describedby={draftError ? `${listId}-error` : undefined}
                 onChange={(event) => {
                   setDraftName(event.target.value);
                   setDraftError(null);
@@ -274,6 +275,7 @@ const OptionsBox = ({ title, badge, addLabel, options, known, errors, idFor, onC
                 inputMode="numeric"
                 value={draftPrice}
                 placeholder="0"
+                aria-describedby={draftError ? `${listId}-error` : undefined}
                 onChange={(event) => {
                   setDraftPrice(event.target.value);
                   setDraftError(null);
@@ -461,7 +463,7 @@ const DishPanel = ({ dish, known, onClose, onDone, onStockChanged }) => {
             <button
               type="submit"
               form={idFor("form")}
-              disabled={saving}
+              disabled={saving || hiding}
               aria-busy={saving}
               className={`${buttonStyles.red} px-6 py-3.5`}
             >
@@ -573,7 +575,7 @@ const DishPanel = ({ dish, known, onClose, onDone, onStockChanged }) => {
 
           <OptionsBox
             title="Protein"
-            badge={{ text: "Required · customer picks 1", required: true }}
+            badge={{ text: "Optional · customer picks at least 1", required: false }}
             addLabel={form.proteins.length ? "Add protein" : "Add an option…"}
             options={form.proteins}
             known={known.proteins}

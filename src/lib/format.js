@@ -23,11 +23,11 @@ export const formatClock = (isoTime) =>
     minute: "2-digit",
   });
 
-// A dish's choices for the menu table: "Protein (pick 1) · 3 extras", or
-// "—" when there are none (Figma).
+// A dish's choices for the menu table: "Protein (pick at least 1) · 3 extras",
+// or "—" when there are none (Figma).
 export const formatChoices = (dish) =>
   [
-    dish.proteins?.length ? "Protein (pick 1)" : null,
+    dish.proteins?.length ? "Protein (pick at least 1)" : null,
     dish.extras?.length ? `${dish.extras.length} extras` : null,
   ]
     .filter(Boolean)

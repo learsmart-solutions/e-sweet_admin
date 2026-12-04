@@ -151,10 +151,23 @@ const uniqueDishId = (name) => {
   return id;
 };
 
+// Option ids are shared across dishes (setOptionStock sells out every
+// dish's copy), so a new one must not match any protein or extra already
+// on the menu, in either list. `taken` also holds ids given out in this save.
+const uniqueOptionId = (name, taken) => {
+  const base = slugify(name);
+  let id = base;
+  for (let n = 2; taken.has(id); n += 1) id = `${base}-${n}`;
+  taken.add(id);
+  return id;
+};
+
 // Adds a dish (no `id`) or saves changes to one. Stock and hiding go
 // through setDishStock; new dishes start in stock.
 //   dish: { id?, name, description, category, price, image, proteins, extras }
-//   proteins / extras: [{ id, name, price, stock? }]
+//   proteins / extras: [{ id?, name, price, stock? }]
+// An option with no id is new and gets one no other option uses; send an
+// existing option's id to reuse it (same stock across dishes).
 // The real API should check the same things (and upload `image` to
 // storage; here it's whatever URL the page gives, e.g. a picked file).
 export const saveDish = (dish) =>
@@ -167,9 +180,15 @@ export const saveDish = (dish) =>
     if (!Number.isInteger(dish.price) || dish.price <= 0) {
       throw new ValidationError("price", "Enter the price in naira.");
     }
+    const taken = new Set(
+      [...db.menu, dish]
+        .flatMap((entry) => [...(entry.proteins ?? []), ...(entry.extras ?? [])])
+        .map((option) => option.id)
+        .filter(Boolean),
+    );
     const clean = (options = []) =>
       options.map((option) => ({
-        id: option.id,
+        id: option.id || uniqueOptionId(option.name.trim(), taken),
         name: option.name.trim(),
         price: option.price,
         stock: option.stock ?? "in-stock",
