@@ -6,7 +6,9 @@ import { formatClock } from "../../lib/format";
 //
 //   Scheduled / Pending  → staff "Send to kitchen" (still Pending, waiting
 //   for the chef)  → chef marks it Ready for dispatch / Ready for pickup
-//   → (delivery) On the way  →  Completed
+//   → delivery: staff assign a rider; the rider taps "Picked up" (On the
+//     way) and "Mark as delivered" (Completed) in the rider app
+//   → pickup: staff "Mark collected" (Completed) at the counter
 
 export const COLUMNS = [
   {
@@ -51,16 +53,15 @@ export const KITCHEN_WAITING_LABEL = "In the kitchen · waiting for the chef";
 
 // The card's main button: its label and what it does. `kitchen: true`
 // sends the order to the kitchen; otherwise `status` is where it moves.
-// An order already in the kitchen has no button: the chef moves it on.
+// No button when someone else moves the order on: the chef (in the
+// kitchen) or the rider (a delivery that's ready or on the way: the board
+// only assigns the rider, and the rider marks it delivered).
 export const nextStep = (order) => {
   if (inKitchen(order)) return null;
   switch (order.status) {
     case "Scheduled":
     case "Pending":
       return { label: "Send to kitchen", kitchen: true };
-    case "Ready for dispatch":
-    case "On the way":
-      return { label: "Mark completed", status: "Completed" };
     case "Ready for pickup":
       return { label: "Mark collected", status: "Completed" };
     default:
