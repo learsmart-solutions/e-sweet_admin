@@ -376,7 +376,7 @@ const LiveOrders = ({ session }) => {
                 <button
                   type="button"
                   onClick={() => setDispatchOpen(true)}
-                  aria-label="Riders and dispatch"
+                  aria-label="Drivers and dispatch"
                   className={roundButton}
                 >
                   <img src={navigationIcon} alt="" width="20" height="20" className="size-5" />
@@ -499,7 +499,7 @@ const LiveOrders = ({ session }) => {
         open={dispatchOpen && !wide}
         onClose={() => setDispatchOpen(false)}
         title="Dispatch"
-        subtitle="Riders and where they are"
+        subtitle="Drivers and where they are"
         width={420}
       >
         <DispatchPanel

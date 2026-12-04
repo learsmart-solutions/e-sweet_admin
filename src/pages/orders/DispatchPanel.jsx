@@ -26,7 +26,7 @@ const riderDetail = (rider, now) => {
 const MapPlaceholder = () => (
   <div
     role="img"
-    aria-label="Map placeholder showing the kitchen on Idiroko Road and riders nearby"
+    aria-label="Map placeholder showing the kitchen on Idiroko Road and drivers nearby"
     className="relative h-[200px] w-full shrink-0 overflow-hidden rounded-2xl bg-sand"
   >
     <div className="absolute top-5 left-[5%] h-[60px] w-[25%] rounded-lg bg-cream" />
@@ -72,7 +72,7 @@ const RiderSkeleton = () => (
 const DispatchPanel = ({ riders, loading, dimmed, now, embedded = false }) => (
   <section
     aria-labelledby={embedded ? undefined : "dispatch-title"}
-    aria-label={embedded ? "Riders" : undefined}
+    aria-label={embedded ? "Drivers" : undefined}
     className={`flex min-h-0 min-w-0 flex-col gap-3 ${
       embedded ? "" : "overflow-y-auto rounded-[20px] bg-cream-light p-3.5"
     } ${dimmed ? "opacity-70" : ""}`}
@@ -97,7 +97,7 @@ const DispatchPanel = ({ riders, loading, dimmed, now, embedded = false }) => (
     <ul className="flex items-center gap-2.5 text-[11px] text-muted">
       {[
         ["Kitchen", "bg-tomato"],
-        ["Rider", "bg-ink"],
+        ["Driver", "bg-ink"],
         ["Drop-off", "bg-tomato"],
       ].map(([label, dot]) => (
         <li key={label} className="flex items-center gap-1.5">
@@ -107,7 +107,7 @@ const DispatchPanel = ({ riders, loading, dimmed, now, embedded = false }) => (
       ))}
     </ul>
 
-    <h3 className="text-[11px] font-bold tracking-[0.06em] text-muted">RIDERS</h3>
+    <h3 className="text-[11px] font-bold tracking-[0.06em] text-muted">DRIVERS</h3>
     <ul className="flex flex-col gap-2">
       {loading
         ? [0, 1, 2].map((i) => <RiderSkeleton key={i} />)

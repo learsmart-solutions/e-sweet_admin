@@ -30,7 +30,7 @@ const AssignRiderDialog = ({ order, riders, busy, onPick, onClose }) => {
       >
         <div className="flex items-center gap-2">
           <h2 id={titleId} className="flex-1 font-display text-xl font-extrabold">
-            Assign a rider to {order.code}
+            Assign a driver to {order.code}
           </h2>
           <button
             type="button"

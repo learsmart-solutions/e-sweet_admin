@@ -156,7 +156,7 @@ const OrderDetailPanel = ({ order, rider, disabled, onClose, onStep, onCancel })
             )}
             {rider && (
               <p className="text-[13px] text-muted">
-                Rider: <span className="font-bold text-ink">{rider.name}</span> · {rider.phone}
+                Driver: <span className="font-bold text-ink">{rider.name}</span> · {rider.phone}
               </p>
             )}
           </PanelSection>
