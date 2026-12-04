@@ -2,10 +2,10 @@ import React from "react";
 import { initialOf, signOut } from "../lib/session";
 import EmptyState from "../components/EmptyState";
 
-// Stand-in for the rider app (Figma Part 2 · Rider app, phone 390px), which
-// Heritage builds after the dashboard foundation. It keeps the rider's
-// header so signing in as a rider lands somewhere sensible.
-const RiderStandIn = ({ session }) => (
+// Stand-in for the driver app (Figma Part 2 · Rider app, phone 390px), which
+// Heritage builds after the dashboard foundation. It keeps the driver's
+// header so signing in as a driver lands somewhere sensible.
+const DriverStandIn = ({ session }) => (
   <div className="mx-auto flex min-h-svh max-w-[430px] flex-col bg-cream">
     <header className="flex items-center gap-3 bg-ink px-4 py-4 text-cream-light">
       <span
@@ -24,11 +24,11 @@ const RiderStandIn = ({ session }) => (
       </button>
     </header>
     <main className="grid flex-1 place-items-center px-4">
-      <EmptyState title="Rider app is on its way">
-        Your deliveries will show here. The rider screens are being built.
+      <EmptyState title="Driver app is on its way">
+        Your deliveries will show here. The driver screens are being built.
       </EmptyState>
     </main>
   </div>
 );
 
-export default RiderStandIn;
+export default DriverStandIn;

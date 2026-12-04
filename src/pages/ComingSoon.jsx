@@ -11,7 +11,9 @@ const ComingSoon = ({ section }) => (
       <EmptyState title={`${section.title ?? section.label} is on its way`}>
         {section.owner === "Not designed yet"
           ? "There's no design for this page yet."
-          : `${section.owner} is building this page.`}
+          : section.owner
+            ? `${section.owner} is building this page.`
+            : "Nobody has been assigned to build this page yet."}
       </EmptyState>
     </div>
   </div>

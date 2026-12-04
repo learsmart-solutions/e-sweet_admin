@@ -1,4 +1,4 @@
-// Sample customers, team and riders. Made-up names; phone numbers use the
+// Sample customers, team and drivers. Made-up names; phone numbers use the
 // unassigned 0800 000 range so nobody real gets called by mistake. Read
 // them through src/lib/api.js, not directly.
 
@@ -71,13 +71,15 @@ export const CUSTOMERS = [
   },
 ];
 
-// role: "admin" | "staff" (riders are listed separately below).
+// role: "admin" | "attendant" | "chef" (drivers are listed separately
+// below; RIDERS keeps its name until the backend schema renames it).
 // status: "Active" | "Invited" (see StatusPill).
 export const TEAM = [
   { id: "t-heritage", name: "Heritage A.", role: "admin", phone: "0800 000 0201", status: "Active", lastSeen: "Online now" },
-  { id: "t-sade", name: "Sade K.", role: "staff", phone: "0800 000 0202", status: "Active", lastSeen: "Online now" },
-  { id: "t-bisi", name: "Bisi O.", role: "staff", phone: "0800 000 0203", status: "Active", lastSeen: "Yesterday" },
-  { id: "t-kola", name: "Kola F.", role: "staff", phone: "0800 000 0204", status: "Invited", lastSeen: "Not joined yet" },
+  { id: "t-sade", name: "Sade K.", role: "attendant", phone: "0800 000 0202", status: "Active", lastSeen: "Online now" },
+  { id: "t-bisi", name: "Bisi O.", role: "attendant", phone: "0800 000 0203", status: "Active", lastSeen: "Yesterday" },
+  { id: "t-kola", name: "Kola F.", role: "attendant", phone: "0800 000 0204", status: "Invited", lastSeen: "Not joined yet" },
+  { id: "t-tunde", name: "Tunde E.", role: "chef", phone: "0800 000 0205", status: "Active", lastSeen: "Online now" },
 ];
 
 // status: "Available" | "On the way" | "Offline" (see StatusPill).

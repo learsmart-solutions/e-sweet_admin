@@ -1,16 +1,16 @@
 # e'sweet Admin
 
-The admin dashboard for **e'sweet**, a container kitchen that takes orders online for pickup and delivery. Kitchen staff use it to run orders, keep the menu up to date and manage riders. The owner also uses it to see sales and stay in touch with customers.
+The admin dashboard for **e'sweet**, a container kitchen that takes orders online for pickup and delivery. Attendants and chefs use it to run orders and keep the menu up to date, and drivers use its phone-first driver app. The owner also uses it to see sales and stay in touch with customers.
 
 > **Status:** early development. The layout is agreed as a wireframe; the code is just starting.
 
 ## What's inside
 
-The dashboard has five sections.
+The dashboard has five main sections, plus Kitchen orders for chefs.
 
 | Section | What it does |
 | --- | --- |
-| **Order management** | New orders appear in real time with a sound alert. One click moves an order through its stages. Dispatch riders are tracked live on a map. |
+| **Order management** | New orders appear in real time with a sound alert. One click moves an order through its stages. Drivers are tracked live on a map. |
 | **Menu management** | Switch a dish, protein or extra to "Sold out" the moment it runs out. Edit prices, descriptions and photos. Timed menus (for example breakfast only) come later. |
 | **Sales analytics** | Sales broken down by day, category and payment method. Product performance shows best and slowest sellers. All data can be exported to Excel or CSV. |
 | **Customers (CRM)** | Order history for every customer. Automated messages: thank-you, welcome, win-back and referral rewards. |
@@ -19,31 +19,36 @@ The dashboard has five sections.
 ### Order stages
 
 ```
-Pending  →  Ready for dispatch (or Ready for pickup)  →  Completed
+Pending  →  In the kitchen  →  Ready for dispatch (or Ready for pickup)  →  Completed
 ```
 
-A rider is assigned when a delivery order is ready. While the rider is on the way, their location shows on the dispatch map.
+Every order, online or walk-in, goes through the kitchen. The attendant taps **Send to kitchen**, the chef cooks it and taps **Ready**, and it comes back to the attendant for dispatch or pickup. If the chef can't make a dish, they send the order back and the attendant offers the customer a swap or a refund.
+
+A driver is assigned when a delivery order is ready. While the driver is on the way, their location shows on the dispatch map.
 
 ### Roles
 
-| Permission | Admin | Staff | Rider |
-| --- | --- | --- | --- |
-| See and update orders | Yes | Yes | Own deliveries only |
-| Assign riders | Yes | Yes | No |
-| Switch dishes to sold out | Yes | Yes | No |
-| Change prices, descriptions and photos | Yes | No | No |
-| Sales analytics and export | Yes | No | No |
-| Customers and automated messages | Yes | View only | No |
-| Manage team and roles | Yes | No | No |
+| Permission | Admin | Attendant | Chef | Driver |
+| --- | --- | --- | --- | --- |
+| See and move live orders, send to kitchen | Yes | Yes | No | No |
+| Kitchen orders: mark ready, send a dish back | Yes | No | Yes | No |
+| Assign drivers | Yes | Yes | No | No |
+| Switch dishes to sold out | Yes | Yes | Yes | No |
+| Change prices, descriptions and photos | Yes | No | No | No |
+| Cancel an order | Yes | Pending only, with a reason | No | No |
+| Sales analytics and export | Yes | No | No | No |
+| Customers and automated messages | Yes | No | No | No |
+| Manage team and roles | Yes | No | No | No |
+| Driver app | No | No | No | Own deliveries only |
 
-Riders use a separate, phone-first rider view: their current delivery, the customer's address and phone, and buttons for "Picked up" and "Delivered".
+Drivers use a separate, phone-first driver app: their current delivery, the customer's address and phone, and buttons for "Picked up" and "Delivered". Delivery orders are paid online, so drivers never collect cash.
 
 ## Tech stack
 
 - [React](https://react.dev/)
 - [Vite](https://vite.dev/)
 - [Tailwind CSS](https://tailwindcss.com/)
-- Backend and real-time updates: **to be decided**. Live orders, sold-out switches and rider tracking all need a database that pushes updates to the browser.
+- Backend and real-time updates: **to be decided**. Live orders, sold-out switches and driver tracking all need a database that pushes updates to the browser.
 
 ## Getting started
 
@@ -56,7 +61,7 @@ npm install
 npm run dev
 ```
 
-Until the real log in screen and backend exist, `/login` shows a **sample sign-in**: pick Admin, Staff or Rider to see the dashboard as that role. The session is kept in the browser only.
+Until the real log in screen and backend exist, `/login` shows a **sample sign-in**: pick Admin, Attendant, Chef or Driver to see the dashboard as that role. The session is kept in the browser only.
 
 Before opening a pull request, run `npm run lint` and `npm run build`. CI runs both on every pull request.
 
@@ -87,7 +92,7 @@ Open **`/kit`** in the running app to see every shared component with sample dat
 | Component | Figma | Used for |
 | --- | --- | --- |
 | `PageHeader`, `EmptyState`, `buttonStyles` | Page header, Empty state, Button | Every page |
-| `ui/StatusPill` | Admin status pill | Order, rider and team statuses |
+| `ui/StatusPill` | Admin status pill | Order, driver and team statuses |
 | `ui/SummaryTile` | Summary tile | Number cards on Live orders, Sales, Customers |
 | `ui/DataTable` | Data table row | Customers, Team, Sales tables |
 | `ui/OrderCard` | Order card | Live orders board |
@@ -106,7 +111,7 @@ Don't import from `src/data/` in pages. Going through `api.js` means only that o
 ## Build order
 
 1. **Foundation:** admin login, live orders with one-click status updates, menu and sold-out switches.
-2. **Delivery:** assign riders, rider view, live dispatch tracking, team and roles.
+2. **Delivery:** assign drivers, driver app, live dispatch tracking, team and roles.
 3. **Insight:** sales analytics and export, customers and automated messages.
 4. **Later:** timed menus.
 
@@ -114,5 +119,5 @@ Don't import from `src/data/` in pages. Going through `api.js` means only that o
 
 - One branch per feature, merged through a pull request.
 - Every pull request includes a preview link and a short note on what changed.
-- Test on a tablet or laptop (how the kitchen uses it) and on a phone (how riders use it).
+- Test on a tablet or laptop (how the kitchen uses it) and on a phone (how drivers use it).
 - Never commit secrets, customer data or `.env` files.

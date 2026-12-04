@@ -1,13 +1,13 @@
 import React, { Suspense, useEffect } from "react";
 import { Link, navigate, useRoute } from "./lib/router";
-import { homeFor, useSession } from "./lib/session";
+import { homeFor, homeNameFor, useSession } from "./lib/session";
 import { canOpen, findSection } from "./sections";
 import AdminShell from "./components/shell/AdminShell";
 import EmptyState from "./components/EmptyState";
 import { buttonStyles } from "./components/buttonStyles";
 import ComingSoon from "./pages/ComingSoon";
+import DriverStandIn from "./pages/DriverStandIn";
 import NoPermission from "./pages/NoPermission";
-import RiderStandIn from "./pages/RiderStandIn";
 import SignInStandIn from "./pages/SignInStandIn";
 
 // Moves to `to` after render; used for every redirect below so routing
@@ -25,7 +25,7 @@ const NotFound = ({ role }) => (
       title="Page not found"
       action={
         <Link to={homeFor(role)} className={buttonStyles.red}>
-          Back to live orders →
+          Back to {homeNameFor(role)} →
         </Link>
       }
     >
@@ -43,12 +43,12 @@ const App = () => {
   }
   if (!session) return <Redirect to="/login" />;
 
-  // Riders only ever see the rider app; everyone else only the dashboard.
-  const riderRoute = route === "/rider" || route.startsWith("/rider/");
-  if (session.role === "rider") {
-    return riderRoute ? <RiderStandIn session={session} /> : <Redirect to="/rider" />;
+  // Drivers only ever see the driver app; everyone else only the dashboard.
+  const driverRoute = route === "/driver" || route.startsWith("/driver/");
+  if (session.role === "driver") {
+    return driverRoute ? <DriverStandIn session={session} /> : <Redirect to="/driver" />;
   }
-  if (route === "/" || riderRoute) return <Redirect to={homeFor(session.role)} />;
+  if (route === "/" || driverRoute) return <Redirect to={homeFor(session.role)} />;
 
   const section = findSection(route);
   let content;
