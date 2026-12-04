@@ -8,6 +8,7 @@ import shieldIcon from "./assets/icons/shield.svg";
 import { lazy } from "react";
 
 const ComponentKit = lazy(() => import("./pages/ComponentKit"));
+const LiveOrders = lazy(() => import("./pages/orders/LiveOrders.jsx"));
 
 // The one list of dashboard sections. The sidebar, routing and permission
 // checks all read it, so a section is added here and nowhere else.
@@ -38,6 +39,7 @@ export const SECTIONS = [
     owner: "Debby",
     // The red count in the sidebar (see useNavCounts).
     badge: "pendingOrders",
+    page: LiveOrders,
   },
   {
     id: "counter",
