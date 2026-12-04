@@ -9,6 +9,7 @@ import { lazy } from "react";
 
 const ComponentKit = lazy(() => import("./pages/ComponentKit"));
 const LiveOrders = lazy(() => import("./pages/orders/LiveOrders.jsx"));
+const PickupCounter = lazy(() => import("./pages/counter/PickupCounter.jsx"));
 
 // The one list of dashboard sections. The sidebar, routing and permission
 // checks all read it, so a section is added here and nowhere else.
@@ -48,6 +49,8 @@ export const SECTIONS = [
     icon: bagIcon,
     roles: ["admin", "staff"],
     owner: "Debby",
+    // /counter is the till, /counter/queue the pickup queue.
+    page: PickupCounter,
   },
   {
     id: "menu",
