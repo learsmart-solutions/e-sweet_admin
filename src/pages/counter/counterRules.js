@@ -1,0 +1,174 @@
+import { formatNaira } from "../../lib/format";
+
+// Rules for the Pickup counter till: what a ticket line costs, how it reads,
+// how many take-away packs it needs and what gets sent to the kitchen.
+//
+// A ticket line is one of:
+//   { key, dishId, kind: "plate", proteinId, sideIds: [], note }
+//       a dish with choices; each plate is its own line (P1, P2…)
+//   { key, dishId, kind: "qty", qty }
+//       a dish with no choices (drinks, sides), counted
+
+// Until the kitchen reports its own times, the till shows this estimate.
+export const KITCHEN_MINUTES = 15;
+
+// Figma "Plate options": "Sides · Pick up to 3".
+export const MAX_SIDES = 3;
+
+export const PAYMENT_METHODS = [
+  { id: "cash", label: "Cash" },
+  { id: "transfer", label: "Transfer" },
+  { id: "pos", label: "POS card" },
+];
+
+export const paymentLabel = (method) =>
+  PAYMENT_METHODS.find((entry) => entry.id === method)?.label ?? "Cash";
+
+// Dishes with a protein or sides to choose open the plate options.
+export const hasChoices = (dish) =>
+  Boolean(dish.proteins?.length || dish.extras?.length);
+
+export const isAvailable = (option) => option.stock !== "sold-out";
+
+// Drinks go in the bag as they are; everything else needs a pack.
+export const needsPack = (dish) => dish.category !== "Drinks";
+
+let keyCount = 0;
+export const newKey = () => {
+  keyCount += 1;
+  return `line-${keyCount}`;
+};
+
+export const emptyPlate = () => ({ proteinId: null, sideIds: [], note: "" });
+
+export const platePrice = (dish, plate) => {
+  const protein = dish.proteins?.find((p) => p.id === plate.proteinId);
+  const sides = (dish.extras ?? []).filter((side) => plate.sideIds.includes(side.id));
+  return dish.price + (protein?.price ?? 0) + sides.reduce((sum, side) => sum + side.price, 0);
+};
+
+// "Turkey · Dodo, Boiled egg", or "No sides added".
+export const plateSummary = (dish, plate) => {
+  const protein = dish.proteins?.find((p) => p.id === plate.proteinId);
+  const sides = (dish.extras ?? [])
+    .filter((side) => plate.sideIds.includes(side.id))
+    .map((side) => side.name);
+  const parts = [];
+  if (protein) parts.push(protein.name);
+  if (sides.length) parts.push(sides.join(", "));
+  if (!parts.length) return dish.proteins?.length ? "Pick a protein" : "No sides added";
+  return parts.join(" · ");
+};
+
+// A plate is ready to add once its required protein is picked.
+export const plateComplete = (dish, plate) =>
+  !dish.proteins?.length || Boolean(plate.proteinId);
+
+export const linePrice = (dish, line) =>
+  line.kind === "plate" ? platePrice(dish, line) : dish.price * line.qty;
+
+export const lineCount = (line) => (line.kind === "plate" ? 1 : line.qty);
+
+// How many of a dish are on the ticket (the "×2" on its tile).
+export const countInTicket = (lines, dishId) =>
+  lines.filter((line) => line.dishId === dishId).reduce((sum, line) => sum + lineCount(line), 0);
+
+export const ticketTotals = (lines, dishById, packPrice) => {
+  let subtotal = 0;
+  let packs = 0;
+  lines.forEach((line) => {
+    const dish = dishById[line.dishId];
+    if (!dish) return;
+    subtotal += linePrice(dish, line);
+    if (needsPack(dish)) packs += lineCount(line);
+  });
+  const packsTotal = packs * packPrice;
+  return { subtotal, packs, packsTotal, total: subtotal + packsTotal };
+};
+
+// Labels P1, P2… for plate lines, in ticket order.
+export const plateLabels = (lines) => {
+  const labels = {};
+  let n = 0;
+  lines.forEach((line) => {
+    if (line.kind === "plate") {
+      n += 1;
+      labels[line.key] = `P${n}`;
+    }
+  });
+  return labels;
+};
+
+// What the kitchen gets: one item per plate, one per counted dish.
+export const ticketItems = (lines, dishById) =>
+  lines
+    .map((line) => {
+      const dish = dishById[line.dishId];
+      if (!dish) return null;
+      return line.kind === "plate"
+        ? { qty: 1, name: dish.name, options: plateSummary(dish, line), price: platePrice(dish, line) }
+        : { qty: line.qty, name: dish.name, options: "", price: dish.price * line.qty };
+    })
+    .filter(Boolean);
+
+// Plate notes, joined for the kitchen: "P1: less pepper".
+export const kitchenNotes = (lines) => {
+  const labels = plateLabels(lines);
+  return lines
+    .filter((line) => line.kind === "plate" && line.note?.trim())
+    .map((line) => `${labels[line.key]}: ${line.note.trim()}`);
+};
+
+// "2× Smoky jollof & chicken, 1× Chilled zobo" for the Order sent summary.
+export const orderSummary = (items) => {
+  const counts = new Map();
+  items.forEach((item) => counts.set(item.name, (counts.get(item.name) ?? 0) + item.qty));
+  return [...counts].map(([name, qty]) => `${qty}× ${name}`).join(", ");
+};
+
+// Quick amounts on the cash pad: exact, then the next ₦1,000, ₦5,000 and
+// ₦10,000 above the total (₦11,900 → 12,000 · 15,000 · 20,000).
+export const cashSuggestions = (total) => {
+  const steps = [1000, 5000, 10000].map((step) => Math.ceil(total / step) * step);
+  const unique = [...new Set(steps)].filter((amount) => amount > total);
+  return [{ label: `Exact ${formatNaira(total)}`, amount: total }].concat(
+    unique.map((amount) => ({ label: formatNaira(amount), amount })),
+  );
+};
+
+// ── Pickup queue ─────────────────────────────────────────────────────────
+
+// The number called at the window: "029" for walk-ins, "1050" for online.
+export const queueNumber = (order) =>
+  order.walkIn ? order.ticketNumber : order.id.replace(/^\D+-?/, "");
+
+export const isPickup = (order) => order.type === "pickup";
+
+export const readyAt = (order) =>
+  [...order.history].reverse().find((entry) => entry.status === "Ready for pickup")?.at ??
+  order.placedAt;
+
+// "Paid · cash", "Paid online", or the money still to collect.
+export const collectLine = (order) => {
+  if (order.payment === "Pay on pickup") {
+    return { due: true, text: `Collect ${formatNaira(order.total)} · cash` };
+  }
+  if (order.walkIn) return { due: false, text: `Paid · ${paymentLabel(order.paymentMethod).toLowerCase()}` };
+  return { due: false, text: order.payment };
+};
+
+// Minutes left on an order in the kitchen (at least 1 while it's cooking).
+export const minutesLeft = (order, now) => {
+  if (!order.sentToKitchenAt) return null;
+  // The page's clock ticks every 30s, so it can be a moment behind an order
+  // sent just now; never count that as negative time.
+  const spent = Math.max(0, Math.floor((now - Date.parse(order.sentToKitchenAt)) / 60000));
+  return Math.max(1, KITCHEN_MINUTES - spent);
+};
+
+// Walk-ins don't have to give a name; show their ticket instead.
+export const customerName = (order) =>
+  order.walkIn && order.customer.name === "Walk-in" ? `Ticket ${order.code}` : order.customer.name;
+
+// Plates of the same dish are separate items; the queue counts them together.
+export const itemsLine = (order) => orderSummary(order.items);
