@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useId, useState } from "react";
 import { buttonStyles } from "../../components/buttonStyles";
 import { formatNaira } from "../../lib/format";
 import plusIcon from "../../assets/icons/plus.svg";
@@ -24,7 +24,10 @@ const Tick = () => (
   </svg>
 );
 
-const OptionRow = ({ type, name, label, checked, disabled, price, onChange }) => (
+// `soldOut` and `disabled` are different: a side can be unavailable just
+// because 3 are already picked, and staff mustn't tell the customer it's
+// sold out. Only `soldOut` shows the label and strikethrough.
+const OptionRow = ({ type, name, label, checked, disabled, soldOut = false, price, onChange }) => (
   <label
     className={`flex min-h-12 items-center gap-3 rounded-[14px] border px-3.5 text-[15px] ${
       disabled
@@ -42,8 +45,8 @@ const OptionRow = ({ type, name, label, checked, disabled, price, onChange }) =>
       onChange={onChange}
       className="size-[18px] shrink-0 accent-tomato"
     />
-    <span className={`flex-1 ${disabled ? "line-through" : ""}`}>{label}</span>
-    {disabled && <span className="text-xs font-semibold text-tomato no-underline">Sold out</span>}
+    <span className={`flex-1 ${soldOut ? "line-through" : ""}`}>{label}</span>
+    {soldOut && <span className="text-xs font-semibold text-tomato no-underline">Sold out</span>}
     <span className="text-[13px] text-muted">+{formatNaira(price)}</span>
   </label>
 );
@@ -85,6 +88,22 @@ const PlateDialog = ({ dish, initialPlates, startAt, editingExisting, onSave, on
   const removePlate = () => {
     setPlates((current) => current.filter((_, i) => i !== active));
     setActive((i) => Math.max(0, i - 1));
+  };
+
+  // Left / Right (and Home / End) move between plate tabs.
+  const tabIdBase = useId();
+  const onTabKey = (event) => {
+    const last = plates.length - 1;
+    const to =
+      event.key === "ArrowRight" ? (active === last ? 0 : active + 1)
+      : event.key === "ArrowLeft" ? (active === 0 ? last : active - 1)
+      : event.key === "Home" ? 0
+      : event.key === "End" ? last
+      : null;
+    if (to === null) return;
+    event.preventDefault();
+    setActive(to);
+    document.getElementById(`${tabIdBase}-tab-${to}`)?.focus();
   };
 
   const sameAsFirst = () => {
@@ -130,7 +149,8 @@ const PlateDialog = ({ dish, initialPlates, startAt, editingExisting, onSave, on
               onClick={onRemoveDish}
               className="rounded-full px-3 py-2 text-sm font-bold text-tomato outline-none hover:bg-tomato/10 focus-visible:ring-2 focus-visible:ring-tomato"
             >
-              Remove from ticket
+              {/* Removes every plate of this dish, so say so. */}
+              {initialPlates.length > 1 ? `Remove all ${initialPlates.length} plates` : "Remove from ticket"}
             </button>
           )}
           <button type="button" onClick={onClose} className={`${buttonStyles.ghost} py-3.5`}>
@@ -147,17 +167,27 @@ const PlateDialog = ({ dish, initialPlates, startAt, editingExisting, onSave, on
         </div>
       }
     >
-      {/* Plate tabs */}
-      <div role="tablist" aria-label="Plates" className="flex flex-wrap gap-2.5">
+      {/* Plate tabs: only the plates are tabs (arrow keys move between
+          them); "Add another plate" is a separate button after the list. */}
+      <div className="flex flex-wrap gap-2.5">
+      <div
+        role="tablist"
+        aria-label="Plates"
+        onKeyDown={onTabKey}
+        className="contents"
+      >
         {plates.map((p, i) => {
           const selected = i === active;
           const done = plateComplete(dish, p);
           return (
             <button
               key={i}
+              id={`${tabIdBase}-tab-${i}`}
               type="button"
               role="tab"
               aria-selected={selected}
+              aria-controls={`${tabIdBase}-panel`}
+              tabIndex={selected ? 0 : -1}
               onClick={() => setActive(i)}
               className={`flex min-h-14 min-w-[150px] flex-1 flex-col items-start justify-center rounded-[14px] px-3 py-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-tomato focus-visible:ring-offset-2 ${
                 selected
@@ -185,6 +215,7 @@ const PlateDialog = ({ dish, initialPlates, startAt, editingExisting, onSave, on
             </button>
           );
         })}
+      </div>
         <button
           type="button"
           onClick={addPlate}
@@ -195,7 +226,12 @@ const PlateDialog = ({ dish, initialPlates, startAt, editingExisting, onSave, on
         </button>
       </div>
 
-      <div role="tabpanel" aria-label={`Plate ${active + 1}`} className="grid gap-5 sm:grid-cols-2">
+      <div
+        role="tabpanel"
+        id={`${tabIdBase}-panel`}
+        aria-labelledby={`${tabIdBase}-tab-${active}`}
+        className="grid gap-5 sm:grid-cols-2"
+      >
         {proteins.length > 0 && (
           <fieldset className="flex flex-col gap-2">
             <legend className="mb-2 flex w-full items-center justify-between">
@@ -212,6 +248,7 @@ const PlateDialog = ({ dish, initialPlates, startAt, editingExisting, onSave, on
                 price={protein.price}
                 checked={plate.proteinIds.includes(protein.id)}
                 disabled={!isAvailable(protein)}
+                soldOut={!isAvailable(protein)}
                 onChange={() => toggleProtein(protein.id)}
               />
             ))}
@@ -237,6 +274,7 @@ const PlateDialog = ({ dish, initialPlates, startAt, editingExisting, onSave, on
                   price={side.price}
                   checked={checked}
                   disabled={!isAvailable(side) || full}
+                  soldOut={!isAvailable(side)}
                   onChange={() => toggleSide(side.id)}
                 />
               );

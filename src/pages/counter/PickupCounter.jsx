@@ -9,6 +9,7 @@ import useMediaQuery from "../../hooks/useMediaQuery";
 import useOnlineStatus from "../../hooks/useOnlineStatus";
 import {
   PACK_PRICE,
+  NotEnoughCashError,
   createWalkInOrder,
   fetchMenu,
   fetchOrders,
@@ -65,7 +66,7 @@ const PickupCounter = ({ route }) => {
   const [paying, setPaying] = useState(false);
   const [sent, setSent] = useState(null); // { order, printReceipt }
   const [busy, setBusy] = useState(false);
-  const [busyId, setBusyId] = useState(null);
+  const [busyIds, setBusyIds] = useState(() => new Set());
   const [toast, setToast] = useState(null);
   const toastCount = useRef(0);
   const [now, setNow] = useState(() => Date.now());
@@ -172,13 +173,20 @@ const PickupCounter = ({ route }) => {
         note: notes.join(" · "),
         payment: { method: paidWith, received, change },
       });
+      // The ticket is paid: clear it now, not on "New order", so leaving
+      // through "View in Live orders" (or the back button mid-send) can't
+      // leave the same food on the till to be charged again.
+      savedDraft = emptyDraft();
+      setDraft(emptyDraft());
       setPaying(false);
       setSent({ order, printReceipt });
     } catch (error) {
       say(
         error instanceof OfflineError
           ? "No internet. The order wasn't sent; try again when you're back online."
-          : "Something went wrong. The order wasn't sent; try again.",
+          : error instanceof NotEnoughCashError
+            ? `${error.message}. The order wasn't sent.`
+            : "Something went wrong. The order wasn't sent; try again.",
         "error",
       );
     } finally {
@@ -186,13 +194,12 @@ const PickupCounter = ({ route }) => {
     }
   };
 
-  const newOrder = () => {
-    setSent(null);
-    clearTicket();
-  };
+  const newOrder = () => setSent(null);
 
+  // Each card is busy on its own (a set), so finishing one doesn't
+  // re-enable another that is still saving.
   const markCollected = async (order) => {
-    setBusyId(order.id);
+    setBusyIds((ids) => new Set(ids).add(order.id));
     try {
       await updateOrderStatus(order.id, "Completed");
       say(`${queueNumber(order)} collected`);
@@ -204,13 +211,38 @@ const PickupCounter = ({ route }) => {
         "error",
       );
     } finally {
-      setBusyId(null);
+      setBusyIds((ids) => {
+        const next = new Set(ids);
+        next.delete(order.id);
+        return next;
+      });
     }
   };
 
   // ── Render ──────────────────────────────────────────────────────────
 
   if (onQueue) {
+    // Nothing loaded: say so (with Retry), not "Nothing waiting".
+    if (!orders.data && (orders.status === "offline" || orders.status === "error")) {
+      return (
+        <div className="flex flex-col gap-8">
+          <PageHeader title="Pickup queue" subtitle="Hand over at the window" />
+          <div className="grid place-items-center pt-16">
+            <EmptyState
+              icon={wifiOffIcon}
+              title={orders.status === "offline" ? "No internet connection" : "Couldn't load the queue"}
+              action={
+                <button type="button" onClick={orders.reload} className={buttonStyles.ink}>
+                  Try again
+                </button>
+              }
+            >
+              The queue needs the internet to show who's ready. Check the Wi‑Fi and try again.
+            </EmptyState>
+          </div>
+        </div>
+      );
+    }
     return (
       <>
         <PickupQueue
@@ -218,7 +250,7 @@ const PickupCounter = ({ route }) => {
           now={now}
           loading={orders.status === "loading" && !orders.data}
           paused={paused}
-          busyId={busyId}
+          busyIds={busyIds}
           onCollected={markCollected}
         />
         <Toast toast={toast} onDone={clearToast} />

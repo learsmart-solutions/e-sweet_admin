@@ -1,4 +1,5 @@
 import { formatNaira } from "../../lib/format";
+import { needsPack } from "../../lib/packs";
 
 // Rules for the Pickup counter till: what a ticket line costs, how it reads,
 // how many take-away packs it needs and what gets sent to the kitchen.
@@ -30,8 +31,8 @@ export const hasChoices = (dish) =>
 
 export const isAvailable = (option) => option.stock !== "sold-out";
 
-// Drinks go in the bag as they are; everything else needs a pack.
-export const needsPack = (dish) => dish.category !== "Drinks";
+// The pack rule itself lives in lib/packs (shared with the sample data).
+const dishNeedsPack = (dish) => needsPack(dish.category);
 
 let keyCount = 0;
 export const newKey = () => {
@@ -85,7 +86,7 @@ export const ticketTotals = (lines, dishById, packPrice) => {
     const dish = dishById[line.dishId];
     if (!dish) return;
     subtotal += linePrice(dish, line);
-    if (needsPack(dish)) packs += lineCount(line);
+    if (dishNeedsPack(dish)) packs += lineCount(line);
   });
   const packsTotal = packs * packPrice;
   return { subtotal, packs, packsTotal, total: subtotal + packsTotal };
@@ -124,6 +125,19 @@ export const kitchenNotes = (lines) => {
     .map((line) => `${labels[line.key]}: ${line.note.trim()}`);
 };
 
+// The "ready" SMS number is optional. If given, it must be a Nigerian
+// mobile: 11 digits like 0803 444 8899 (or +234 803 …).
+export const phoneProblem = (phone) => {
+  if (!phone.trim()) return null;
+  const problem = "Enter an 11-digit mobile number, like 0803 444 8899, or leave it empty";
+  // Only digits, spaces, + ( ) and - are allowed; "abc" is a mistake, not
+  // an empty field.
+  if (/[^\d\s+()-]/.test(phone)) return problem;
+  const digits = phone.replace(/\D/g, "");
+  const local = digits.startsWith("234") ? `0${digits.slice(3)}` : digits;
+  return /^0[789][01]\d{8}$/.test(local) ? null : problem;
+};
+
 // "2× Smoky jollof & chicken, 1× Chilled zobo" for the Order sent summary.
 export const orderSummary = (items) => {
   const counts = new Map();
@@ -132,10 +146,11 @@ export const orderSummary = (items) => {
 };
 
 // Quick amounts on the cash pad: exact, then the next ₦1,000, ₦5,000 and
-// ₦10,000 above the total (₦11,900 → 12,000 · 15,000 · 20,000).
+// ₦10,000 strictly above the total (₦11,900 → 12,000 · 15,000 · 20,000;
+// a round ₦10,000 → 11,000 · 15,000 · 20,000).
 export const cashSuggestions = (total) => {
-  const steps = [1000, 5000, 10000].map((step) => Math.ceil(total / step) * step);
-  const unique = [...new Set(steps)].filter((amount) => amount > total);
+  const steps = [1000, 5000, 10000].map((step) => (Math.floor(total / step) + 1) * step);
+  const unique = [...new Set(steps)];
   return [{ label: `Exact ${formatNaira(total)}`, amount: total }].concat(
     unique.map((amount) => ({ label: formatNaira(amount), amount })),
   );
