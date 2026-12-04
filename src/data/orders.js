@@ -1,3 +1,6 @@
+import { MENU } from "./menu";
+import { needsPack } from "../lib/packs";
+
 // Sample orders for Live orders, the Pickup counter, the rider app and
 // receipts. Times are set relative to when the page loads so the board
 // always looks "live". Read them through src/lib/api.js, not directly.
@@ -29,9 +32,14 @@ export const PACK_PRICE = 200;
 
 const minutesAgo = (minutes) => new Date(Date.now() - minutes * 60000).toISOString();
 
+// Same pack rule as the till (lib/packs): drinks don't need one.
+const categoryOf = (name) => MENU.find((dish) => dish.name === name)?.category;
+
 const order = ({ id, minutes, items, type, deliveryFee = 0, ...rest }) => {
   const subtotal = items.reduce((sum, item) => sum + item.price, 0);
-  const packs = items.reduce((sum, item) => sum + item.qty, 0) * PACK_PRICE;
+  const packs =
+    items.filter((item) => needsPack(categoryOf(item.name))).reduce((sum, item) => sum + item.qty, 0) *
+    PACK_PRICE;
   const fee = type === "delivery" ? deliveryFee : 0;
   return {
     id,

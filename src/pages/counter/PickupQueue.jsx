@@ -66,7 +66,7 @@ const ReadyCard = ({ order, now, busy, disabled, onCollected }) => {
   );
 };
 
-const PickupQueue = ({ orders, now, loading, paused, busyId, onCollected }) => {
+const PickupQueue = ({ orders, now, loading, paused, busyIds, onCollected }) => {
   const [query, setQuery] = useState("");
 
   const pickups = orders.filter((order) => order.type === "pickup");
@@ -133,7 +133,7 @@ const PickupQueue = ({ orders, now, loading, paused, busyId, onCollected }) => {
                   key={order.id}
                   order={order}
                   now={now}
-                  busy={busyId === order.id}
+                  busy={busyIds.has(order.id)}
                   disabled={paused}
                   onCollected={onCollected}
                 />

@@ -162,13 +162,26 @@ export const nextTicketNumber = () => {
 //   items    [{ qty, name, options, price }]  price = line total
 //   packs    number of take-away packs
 //   payment  { method: "cash" | "transfer" | "pos", received?, change? }
+export class NotEnoughCashError extends Error {
+  constructor(short) {
+    super(`Cash received is ₦${short.toLocaleString("en-NG")} short of the total`);
+    this.name = "NotEnoughCashError";
+  }
+}
+
 export const createWalkInOrder = ({ customer, items, packs, note, payment }) =>
   simulateRequest(() => {
+    const subtotal = items.reduce((sum, item) => sum + item.price, 0);
+    const packsTotal = packs * PACK_PRICE;
+    const total = subtotal + packsTotal;
+    // The till checks this too, but the server has the last word: cash must
+    // cover the total, and the change is worked out here, not trusted.
+    if (payment.method === "cash" && !((payment.received ?? 0) >= total)) {
+      throw new NotEnoughCashError(total - (payment.received ?? 0));
+    }
     const ticketNumber = nextTicketNumber();
     const id = `W-${ticketNumber}`;
     const at = new Date().toISOString();
-    const subtotal = items.reduce((sum, item) => sum + item.price, 0);
-    const packsTotal = packs * PACK_PRICE;
     const order = {
       id,
       code: `#${id}`,
@@ -188,12 +201,12 @@ export const createWalkInOrder = ({ customer, items, packs, note, payment }) =>
       note: note ?? "",
       payment: "Paid at counter",
       paymentMethod: payment.method,
-      cashReceived: payment.received ?? null,
-      change: payment.change ?? null,
+      cashReceived: payment.method === "cash" ? payment.received : null,
+      change: payment.method === "cash" ? payment.received - total : null,
       subtotal,
       packs: packsTotal,
       deliveryFee: 0,
-      total: subtotal + packsTotal,
+      total,
       riderId: null,
       history: [
         { status: "Placed", at },

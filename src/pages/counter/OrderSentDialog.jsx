@@ -1,4 +1,4 @@
-import React, { useRef } from "react";
+import React, { useId, useRef } from "react";
 import { Link } from "../../lib/router";
 import { buttonStyles } from "../../components/buttonStyles";
 import { formatNaira } from "../../lib/format";
@@ -24,17 +24,21 @@ const Row = ({ label, children }) => (
 
 const OrderSentDialog = ({ order, printReceipt, onNewOrder }) => {
   const newOrderRef = useRef(null);
+  // The dialog's name is its heading, not the whole text inside it.
+  const titleId = useId();
   if (!order) return null;
 
   const cash = order.paymentMethod === "cash";
 
   return (
-    <CounterModal open width={460} initialFocusRef={newOrderRef}>
+    <CounterModal open width={460} initialFocusRef={newOrderRef} labelledBy={titleId}>
       <div className="flex flex-col items-center gap-4 pt-2 text-center">
         <span className="grid size-14 place-items-center rounded-full bg-leaf">
           <Tick />
         </span>
-        <h2 className="font-display text-2xl font-extrabold">Sent to the kitchen</h2>
+        <h2 id={titleId} className="font-display text-2xl font-extrabold">
+          Sent to the kitchen
+        </h2>
 
         <div className="w-full rounded-[20px] bg-tomato px-4 py-5 text-cream-light">
           <p className="text-[11px] font-bold tracking-[0.08em]">TELL THE CUSTOMER THEIR NUMBER</p>

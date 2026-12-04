@@ -8,8 +8,10 @@ import closeIcon from "../../assets/icons/close.svg";
 //   header   left of the close button (icon + title)
 //   footer   pinned under the scrolling body
 //   onClose  leave out for a box that must be answered (Order sent)
-const CounterModal = ({ open, onClose, header, footer, width = 560, children, initialFocusRef }) => {
-  const titleId = useId();
+//   labelledBy  id of the title inside `children`, for a box with no header
+const CounterModal = ({ open, onClose, header, footer, width = 560, children, initialFocusRef, labelledBy }) => {
+  const ownTitleId = useId();
+  const titleId = labelledBy ?? ownTitleId;
   const boxRef = useModal(open, onClose ?? (() => {}), initialFocusRef);
 
   if (!open) return null;
@@ -50,7 +52,7 @@ const CounterModal = ({ open, onClose, header, footer, width = 560, children, in
           </header>
         )}
         <div
-          id={header ? undefined : titleId}
+          id={header || labelledBy ? undefined : titleId}
           className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 py-4 sm:px-6"
         >
           {children}
