@@ -83,7 +83,8 @@ export const SECTIONS = [
     label: "Customers",
     icon: usersIcon,
     roles: ["admin"],
-    owner: "Aneeq",
+    owner: "Heritage",
+    page: lazy(() => import("./pages/customers/CustomersPage")),
   },
   {
     id: "team",
