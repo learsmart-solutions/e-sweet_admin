@@ -77,7 +77,8 @@ const AdminShell = ({ session, activeId, children }) => {
         </div>
       )}
 
-      <main className="min-w-0 flex-1 px-7 py-6">{children}</main>
+      {/* Figma tablet frame uses 20px around the page; laptop 28 × 24. */}
+      <main className="min-w-0 flex-1 p-5 xl:px-7 xl:py-6">{children}</main>
     </div>
   );
 };

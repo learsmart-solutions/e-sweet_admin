@@ -69,6 +69,52 @@ export const updateOrderStatus = (id, status) =>
     return copy(order);
   }, 400);
 
+// Stand-in for the kitchen: the chef marks an order ready this long after
+// staff send it. With the real API the kitchen's own update arrives instead.
+const SAMPLE_CHEF_MS = 8000;
+
+const chefMarksReady = (id, delayMs) =>
+  setTimeout(() => {
+    const order = db.orders.find((entry) => entry.id === id);
+    if (!order || order.status !== "Pending" || !order.sentToKitchenAt) return;
+    order.status = order.type === "delivery" ? "Ready for dispatch" : "Ready for pickup";
+    order.history.push({ status: order.status, at: new Date().toISOString(), by: "chef" });
+    changed();
+  }, delayMs);
+
+// Orders already in the kitchen in the sample data finish a bit later.
+db.orders
+  .filter((order) => order.status === "Pending" && order.sentToKitchenAt)
+  .forEach((order) => chefMarksReady(order.id, SAMPLE_CHEF_MS * 4));
+
+// "Send to kitchen": the order stays Pending (a Scheduled one becomes
+// Pending) and waits for the chef to mark it ready.
+export const sendToKitchen = (id) =>
+  simulateRequest(() => {
+    const order = findOrThrow(db.orders, id, "Order");
+    const at = new Date().toISOString();
+    order.status = "Pending";
+    order.isNew = false;
+    order.sentToKitchenAt = at;
+    order.history.push({ status: "Sent to kitchen", at });
+    chefMarksReady(id, SAMPLE_CHEF_MS);
+    changed();
+    return copy(order);
+  }, 400);
+
+// Cancels an order. `reason` is what the customer is told on WhatsApp
+// ("Item sold out", "Kitchen closing", "Customer asked").
+export const cancelOrder = (id, reason) =>
+  simulateRequest(() => {
+    const order = findOrThrow(db.orders, id, "Order");
+    order.status = "Cancelled";
+    order.isNew = false;
+    order.cancelReason = reason;
+    order.history.push({ status: "Cancelled", at: new Date().toISOString() });
+    changed();
+    return copy(order);
+  }, 400);
+
 export const markOrderSeen = (id) =>
   simulateRequest(() => {
     const order = findOrThrow(db.orders, id, "Order");
