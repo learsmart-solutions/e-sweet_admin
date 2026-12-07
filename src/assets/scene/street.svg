@@ -1,0 +1,20 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="1600" height="240" viewBox="0 0 1600 240" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Street">
+<path id="Vector" d="M1600 30H0V240H1600V30Z" fill="#231C1A"/>
+<path id="Vector_2" d="M1600 30H0V56H1600V30Z" fill="#3A2F2A"/>
+<g id="Vector_3">
+<path d="M0 150H1600Z" fill="black"/>
+<path d="M0 150H29.0909M1600 150H1570.91M77.5758 150H135.758M184.242 150H242.424M290.909 150H349.091M397.576 150H455.758M504.243 150H562.424M610.909 150H669.091M717.576 150H775.758M824.243 150H882.424M930.909 150H989.091M1037.58 150H1095.76M1144.24 150H1202.42M1250.91 150H1309.09M1357.58 150H1415.76M1464.24 150H1522.42" stroke-width="6" stroke="#5A4A40"/>
+</g>
+<path id="Vector_4" d="M800 120C1087.19 120 1320 93.1371 1320 60C1320 26.8629 1087.19 0 800 0C512.812 0 280 26.8629 280 60C280 93.1371 512.812 120 800 120Z" fill="url(#paint0_radial_0_921)"/>
+<path id="Vector_5" d="M800 64C1109.28 64 1360 55.0457 1360 44C1360 32.9543 1109.28 24 800 24C490.721 24 240 32.9543 240 44C240 55.0457 490.721 64 800 64Z" fill="black" fill-opacity="0.35"/>
+<path id="Vector_6" d="M1327 24H273C271.343 24 270 25.3431 270 27V41C270 42.6569 271.343 44 273 44H1327C1328.66 44 1330 42.6569 1330 41V27C1330 25.3431 1328.66 24 1327 24Z" fill="#6B4423"/>
+<path id="Vector_7" d="M1330 24H270V28H1330V24Z" fill="#8A5A30"/>
+</g>
+<defs>
+<radialGradient id="paint0_radial_0_921" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(800 60.024) scale(520 86.684)">
+<stop stop-color="#FFC778" stop-opacity="0.55"/>
+<stop offset="1" stop-color="#FFC778" stop-opacity="0"/>
+</radialGradient>
+</defs>
+</svg>

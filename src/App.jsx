@@ -8,12 +8,21 @@ import Redirect from "./components/Redirect";
 import { buttonStyles } from "./components/buttonStyles";
 import ComingSoon from "./pages/ComingSoon";
 import NoPermission from "./pages/NoPermission";
-import SignInStandIn from "./pages/SignInStandIn";
+import LogInPage from "./pages/auth/LogInPage";
+import ActivatePage from "./pages/auth/ActivatePage";
+import ForgotPasswordPage from "./pages/auth/ForgotPasswordPage";
 
 // The driver app (Figma "Rider app") is only loaded on drivers' phones.
 // Its files live in pages/rider/; the role and URL are "driver".
 const RiderApp = lazy(() => import("./pages/rider/RiderApp"));
 const RiderLogIn = lazy(() => import("./pages/rider/RiderLogIn"));
+
+// Pages for people who aren't signed in. Signed-in people are sent home.
+const PUBLIC_PAGES = {
+  "/login": LogInPage,
+  "/activate": ActivatePage,
+  "/forgot-password": ForgotPasswordPage,
+};
 
 const NotFound = ({ role }) => (
   <div className="grid min-h-[calc(100svh-48px)] place-items-center">
@@ -36,15 +45,19 @@ const App = () => {
 
   const driverRoute = route === "/driver" || route.startsWith("/driver/");
 
-  if (route === "/login" || route === "/driver/login") {
+  // The driver app has its own log in (Figma "Rider · Log in"); everyone
+  // else uses the staff pages. Signed-in people are sent home.
+  if (route === "/driver/login") {
     if (session) return <Redirect to={homeFor(session.role)} />;
-    return route === "/login" ? (
-      <SignInStandIn />
-    ) : (
+    return (
       <Suspense fallback={null}>
         <RiderLogIn />
       </Suspense>
     );
+  }
+  const PublicPage = PUBLIC_PAGES[route];
+  if (PublicPage) {
+    return session ? <Redirect to={homeFor(session.role)} /> : <PublicPage />;
   }
   // Signed out: drivers' links go to the driver log in.
   if (!session) return <Redirect to={driverRoute ? "/driver/login" : "/login"} />;
