@@ -1,5 +1,5 @@
 import { simulateRequest } from "./request";
-import { MENU } from "../data/menu";
+import { CATEGORIES, MENU } from "../data/menu";
 import { ORDERS, PACK_PRICE } from "../data/orders";
 
 // Take-away pack price, so pages can show "Take-away packs (3 × ₦200)".
@@ -231,6 +231,116 @@ export const setDishStock = (id, stock) =>
     changed();
     return copy(dish);
   }, 300);
+
+export const MENU_CATEGORIES = CATEGORIES;
+
+// A field the server refused, so the page can show it by that field.
+export class ValidationError extends Error {
+  constructor(field, message) {
+    super(message);
+    this.name = "ValidationError";
+    this.field = field;
+  }
+}
+
+// A protein or extra running out (chicken, coleslaw). Every dish that
+// offers it keeps selling with its other choices; customers just can't pick
+// this one. stock: "in-stock" | "sold-out". An option with no `stock` is in
+// stock. Returns how many dishes offer it.
+export const setOptionStock = (optionId, stock) =>
+  simulateRequest(() => {
+    let dishes = 0;
+    db.menu.forEach((dish) => {
+      const matches = [...(dish.proteins ?? []), ...(dish.extras ?? [])].filter(
+        (option) => option.id === optionId,
+      );
+      if (matches.length) dishes += 1;
+      matches.forEach((option) => {
+        option.stock = stock;
+      });
+    });
+    if (!dishes) throw new NotFoundError("Choice");
+    changed();
+    return dishes;
+  }, 300);
+
+const slugify = (text) =>
+  text
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "") || "dish";
+
+const uniqueDishId = (name) => {
+  const base = slugify(name);
+  let id = base;
+  for (let n = 2; db.menu.some((dish) => dish.id === id); n += 1) id = `${base}-${n}`;
+  return id;
+};
+
+// Option ids are shared across dishes (setOptionStock sells out every
+// dish's copy), so a new one must not match any protein or extra already
+// on the menu, in either list. `taken` also holds ids given out in this save.
+const uniqueOptionId = (name, taken) => {
+  const base = slugify(name);
+  let id = base;
+  for (let n = 2; taken.has(id); n += 1) id = `${base}-${n}`;
+  taken.add(id);
+  return id;
+};
+
+// Adds a dish (no `id`) or saves changes to one. Stock and hiding go
+// through setDishStock; new dishes start in stock.
+//   dish: { id?, name, description, category, price, image, proteins, extras }
+//   proteins / extras: [{ id?, name, price, stock? }]
+// An option with no id is new and gets one no other option uses; send an
+// existing option's id to reuse it (same stock across dishes).
+// The real API should check the same things (and upload `image` to
+// storage; here it's whatever URL the page gives, e.g. a picked file).
+export const saveDish = (dish) =>
+  simulateRequest(() => {
+    const name = dish.name.trim();
+    if (!name) throw new ValidationError("name", "Add the dish name.");
+    if (!CATEGORIES.includes(dish.category)) {
+      throw new ValidationError("category", "Choose a category.");
+    }
+    if (!Number.isInteger(dish.price) || dish.price <= 0) {
+      throw new ValidationError("price", "Enter the price in naira.");
+    }
+    const taken = new Set(
+      [...db.menu, dish]
+        .flatMap((entry) => [...(entry.proteins ?? []), ...(entry.extras ?? [])])
+        .map((option) => option.id)
+        .filter(Boolean),
+    );
+    const clean = (options = []) =>
+      options.map((option) => ({
+        id: option.id || uniqueOptionId(option.name.trim(), taken),
+        name: option.name.trim(),
+        price: option.price,
+        stock: option.stock ?? "in-stock",
+      }));
+    const fields = {
+      name,
+      description: dish.description.trim(),
+      category: dish.category,
+      price: dish.price,
+      image: dish.image,
+      proteins: clean(dish.proteins),
+      extras: clean(dish.extras),
+    };
+
+    if (dish.id) {
+      const existing = findOrThrow(db.menu, dish.id, "Dish");
+      Object.assign(existing, fields);
+      changed();
+      return copy(existing);
+    }
+    const created = { id: uniqueDishId(name), stock: "in-stock", ...fields };
+    db.menu.push(created);
+    changed();
+    return copy(created);
+  }, 500);
 
 // ── People ──────────────────────────────────────────────────────────────
 

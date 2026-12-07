@@ -3,6 +3,41 @@
 // them through src/lib/api.js, not directly.
 
 export const CUSTOMERS = [
+  // Three customers with no orders on the live board, so Customers has
+  // someone who hasn't ordered lately and someone brand new.
+  {
+    id: "c-femi",
+    name: "Femi Taiwo",
+    phone: "0800 000 0109",
+    address: "14 Ilogbo Road, Ota",
+    landmark: "Opposite the church",
+    joined: "2026-08-02",
+    orders: 6,
+    spent: 29700,
+    lastOrder: "2026-11-10",
+  },
+  {
+    id: "c-ngozi",
+    name: "Ngozi Okonkwo",
+    phone: "0800 000 0110",
+    address: "Pickup only",
+    landmark: "",
+    joined: "2026-09-21",
+    orders: 3,
+    spent: 14600,
+    lastOrder: "2026-11-03",
+  },
+  {
+    id: "c-sam",
+    name: "Sam Kalu",
+    phone: "0800 000 0111",
+    address: "2 Canaan Estate, Ota",
+    landmark: "Green gate",
+    joined: "2026-12-03",
+    orders: 1,
+    spent: 7400,
+    lastOrder: "2026-12-03",
+  },
   {
     id: "c-ada",
     name: "Ada Okafor",
