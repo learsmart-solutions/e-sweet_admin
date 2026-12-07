@@ -7,6 +7,8 @@ export { PACK_PRICE };
 import { CUSTOMERS, RIDERS, TEAM } from "../data/people";
 import { ADDRESS_POINTS, KITCHEN, RIDER_START } from "../data/places";
 import { inKitchen } from "./kitchen";
+import { HISTORY_DAYS, salesBetween } from "../data/sales";
+import { buildSalesReport, exportRows, parseDay, periodFor } from "./salesReport";
 
 // Where the kitchen is, for the dispatch map.
 export const KITCHEN_LOCATION = KITCHEN;
@@ -666,3 +668,52 @@ export const watchRiderLocations = (onUpdate) => {
     }
   };
 };
+
+// ── Sales analytics ─────────────────────────────────────────────────────
+// Sample history for now (src/data/sales.js). The real API takes the same
+// arguments and sends the same report (see lib/salesReport.js).
+
+// A custom range is up to 31 days, inside the history we keep.
+export const MAX_CUSTOM_DAYS = 31;
+
+const checkSalesRange = ({ range, from, to }) => {
+  if (range !== "custom") return;
+  if (!from || !to) throw new ValidationError("range", "Pick a start and an end date.");
+  const start = parseDay(from);
+  const end = parseDay(to);
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const oldest = new Date(today);
+  oldest.setDate(oldest.getDate() - (HISTORY_DAYS - MAX_CUSTOM_DAYS));
+  if (end < start) throw new ValidationError("range", "The end date is before the start date.");
+  if (end > today) throw new ValidationError("range", "The end date can't be after today.");
+  if (start < oldest) throw new ValidationError("range", "Sales history goes back 3 months.");
+  if ((end - start) / 86400000 + 1 > MAX_CUSTOM_DAYS)
+    throw new ValidationError("range", `Pick up to ${MAX_CUSTOM_DAYS} days.`);
+};
+
+const salesFor = (params) => {
+  checkSalesRange(params);
+  const period = periodFor(params);
+  return {
+    period,
+    orders: salesBetween(period.start, period.until),
+    previousOrders: salesBetween(period.previousStart, period.previousUntil),
+  };
+};
+
+// params: { range: "today" | "7d" | "30d" | "custom", from, to }
+// from/to ("2026-11-21", both days included) for "custom" only.
+export const fetchSalesReport = (params) =>
+  simulateRequest(() => {
+    const { period, orders, previousOrders } = salesFor(params);
+    return buildSalesReport(period, orders, previousOrders);
+  });
+
+// Everything the export file needs: the report plus one row per order.
+// Takes longer than the report, like a real export.
+export const fetchSalesExport = (params) =>
+  simulateRequest(() => {
+    const { period, orders, previousOrders } = salesFor(params);
+    return { report: buildSalesReport(period, orders, previousOrders), rows: exportRows(orders) };
+  }, 2200);
