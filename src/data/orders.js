@@ -1,3 +1,6 @@
+import { MENU } from "./menu";
+import { needsPack } from "../lib/packs";
+
 // Sample orders for Live orders, the Pickup counter, the driver app and
 // receipts. Times are set relative to when the page loads so the board
 // always looks "live". Read them through src/lib/api.js, not directly.
@@ -18,6 +21,9 @@
 //   items               [{ id, qty, name, options, price }]  price = line total
 //   note                kitchen note or ""
 //   payment             "Paid online" | "Pay on pickup" | "Paid at counter"
+//   walkIn, ticketNumber  Pickup counter orders: true and "029" (the number
+//                       called at the window). Their id is "W-029".
+//   paymentMethod       walk-ins: "cash" | "transfer" | "pos"
 //   subtotal, packs, deliveryFee, total   whole naira
 //   riderId             delivery orders once a driver is assigned
 //   history             [{ status, at }]  for the timeline
@@ -26,9 +32,14 @@ export const PACK_PRICE = 200;
 
 const minutesAgo = (minutes) => new Date(Date.now() - minutes * 60000).toISOString();
 
+// Same pack rule as the till (lib/packs): drinks don't need one.
+const categoryOf = (name) => MENU.find((dish) => dish.name === name)?.category;
+
 const order = ({ id, minutes, items, type, deliveryFee = 0, ...rest }) => {
   const subtotal = items.reduce((sum, item) => sum + item.price, 0);
-  const packs = items.reduce((sum, item) => sum + item.qty, 0) * PACK_PRICE;
+  const packs =
+    items.filter((item) => needsPack(categoryOf(item.name))).reduce((sum, item) => sum + item.qty, 0) *
+    PACK_PRICE;
   const fee = type === "delivery" ? deliveryFee : 0;
   return {
     id,
@@ -187,5 +198,48 @@ export const ORDERS = [
     items: [{ qty: 4, name: "Smoky jollof & chicken", options: "chicken", price: 14000 }],
     note: "office lunch, pack separately",
     payment: "Paid online",
+  }),
+  // Walk-ins from the Pickup counter: paid at the window, ready to collect.
+  order({
+    id: "W-029",
+    ticketNumber: "029",
+    walkIn: true,
+    minutes: 24,
+    type: "pickup",
+    status: "Ready for pickup",
+    customerId: null,
+    customer: { name: "Femi T.", phone: "" },
+    items: [
+      { qty: 2, name: "Spicy moi-moi", options: "", price: 2000 },
+      { qty: 1, name: "Dodo & pepper dip", options: "", price: 1200 },
+    ],
+    payment: "Paid at counter",
+    paymentMethod: "cash",
+    sentToKitchenAt: minutesAgo(24),
+    history: [
+      { status: "Sent to kitchen", at: minutesAgo(24) },
+      { status: "Ready for pickup", at: minutesAgo(6), by: "chef" },
+    ],
+  }),
+  order({
+    id: "W-031",
+    ticketNumber: "031",
+    walkIn: true,
+    minutes: 17,
+    type: "pickup",
+    status: "Ready for pickup",
+    customerId: null,
+    customer: { name: "Amaka", phone: "" },
+    items: [
+      { qty: 1, name: "Shawarma", options: "", price: 3000 },
+      { qty: 1, name: "Chapman", options: "50cl", price: 1500 },
+    ],
+    payment: "Paid at counter",
+    paymentMethod: "transfer",
+    sentToKitchenAt: minutesAgo(17),
+    history: [
+      { status: "Sent to kitchen", at: minutesAgo(17) },
+      { status: "Ready for pickup", at: minutesAgo(2), by: "chef" },
+    ],
   }),
 ];

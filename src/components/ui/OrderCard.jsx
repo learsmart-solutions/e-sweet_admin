@@ -83,6 +83,7 @@ const OrderCard = ({
         <img src={isDelivery ? truckIcon : bagIcon} alt="" width="13" height="13" />
         {isDelivery ? "Delivery" : "Pickup"}
         {order.scheduledFor && " · Scheduled"}
+        {order.walkIn && " · Walk-in"}
       </span>
 
       <ul className="text-sm leading-5">
