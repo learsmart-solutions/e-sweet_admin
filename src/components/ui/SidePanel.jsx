@@ -19,6 +19,8 @@ import closeIcon from "../../assets/icons/close.svg";
 //   </SidePanel>
 //
 // `width` is 480 for orders and customers, 520 for dish forms.
+// `leading` goes before the title (the customer's initial); with it, the
+// subtitle sits under the title instead of on its own row.
 // Use <PanelSection> and <PanelLabel> inside for Figma's cream boxes and
 // small "ITEMS" headings.
 const SidePanel = ({
@@ -28,6 +30,7 @@ const SidePanel = ({
   badges,
   subtitle,
   footer,
+  leading,
   width = 480,
   children,
 }) => {
@@ -56,9 +59,13 @@ const SidePanel = ({
       >
         <header className="flex flex-col gap-4 px-6 pt-6">
           <div className="flex items-center gap-2.5">
-            <h2 id={titleId} className="min-w-0 truncate font-display text-[28px] font-extrabold">
-              {title}
-            </h2>
+            {leading}
+            <div className={`flex min-w-0 flex-col gap-0.5 ${leading ? "flex-1" : ""}`}>
+              <h2 id={titleId} className="min-w-0 truncate font-display text-[28px] font-extrabold">
+                {title}
+              </h2>
+              {leading && subtitle && <p className="text-sm text-muted">{subtitle}</p>}
+            </div>
             {badges}
             <button
               type="button"
@@ -69,7 +76,7 @@ const SidePanel = ({
               <img src={closeIcon} alt="" width="18" height="18" />
             </button>
           </div>
-          {subtitle && <p className="text-sm text-muted">{subtitle}</p>}
+          {!leading && subtitle && <p className="text-sm text-muted">{subtitle}</p>}
         </header>
         <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-6 py-4">
           {children}
