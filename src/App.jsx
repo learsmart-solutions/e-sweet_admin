@@ -1,6 +1,8 @@
-import React, { Suspense, lazy } from "react";
+import React, { Suspense, lazy, useEffect, useSyncExternalStore } from "react";
 import { Link, useRoute } from "./lib/router";
-import { homeFor, homeNameFor, useSession } from "./lib/session";
+import { homeFor, homeNameFor, signOut, useSession } from "./lib/session";
+import { getVersion, subscribe } from "./lib/api";
+import { isSessionCurrent } from "./lib/auth";
 import { canOpen, findSection } from "./sections";
 import AdminShell from "./components/shell/AdminShell";
 import EmptyState from "./components/EmptyState";
@@ -41,7 +43,15 @@ const NotFound = ({ role }) => (
 
 const App = () => {
   const route = useRoute();
-  const session = useSession();
+  const savedSession = useSession();
+  // Re-checked whenever the team list changes: someone removed or given
+  // another role on Team & roles is signed out and logs in again.
+  useSyncExternalStore(subscribe, getVersion);
+  const stale = Boolean(savedSession) && !isSessionCurrent(savedSession);
+  const session = stale ? null : savedSession;
+  useEffect(() => {
+    if (stale) signOut();
+  }, [stale]);
 
   const driverRoute = route === "/driver" || route.startsWith("/driver/");
 
