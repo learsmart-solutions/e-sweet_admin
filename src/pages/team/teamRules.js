@@ -57,14 +57,17 @@ export const PERMISSIONS = [
 ];
 
 // What changes for the person when their role changes (Figma "Edit
-// member": "Changing Staff → Rider signs Chidi out of the dashboard and
-// into the rider app").
+// member"). The real API ends their sessions when a role changes, so they
+// log in again and land on their new home. A driver who stops driving
+// gives up their queued deliveries (api.js updateTeamMember).
 export const roleChangeNote = (name, from, to) => {
   if (from === to) return null;
   const first = name.trim().split(/\s+/)[0] || "They";
   const change = `Changing ${roleLabel(from)} → ${roleLabel(to)}`;
-  if (to === "driver") return `${change} signs ${first} out of the dashboard and into the driver app.`;
-  if (from === "driver") return `${change} signs ${first} out of the driver app and into the dashboard.`;
+  if (to === "driver") return `${change} signs ${first} out. Next time they log in, they get the driver app.`;
+  if (from === "driver") {
+    return `${change} signs ${first} out, and their deliveries waiting for pickup go back to no driver. Next time they log in, they get the dashboard.`;
+  }
   return `${change}: ${first} sees the ${roleLabel(to)} pages the next time the dashboard loads.`;
 };
 

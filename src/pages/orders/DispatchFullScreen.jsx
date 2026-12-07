@@ -37,8 +37,11 @@ const DispatchFullScreen = ({ drivers, loading, now }) => {
         className="absolute inset-0"
       />
 
-      <div className="pointer-events-none absolute inset-x-4 top-4 z-[500] flex flex-wrap items-start gap-4 sm:inset-x-6 sm:top-6">
-        <div className="pointer-events-auto flex flex-wrap items-center gap-3 rounded-[20px] bg-cream-light py-3 pr-3 pl-5 shadow-lg">
+      {/* One layer for the header and the drivers panel. On phones they stack,
+          so the panel starts below the header however many rows it wraps to;
+          from sm up the panel sits on the right. */}
+      <div className="pointer-events-none absolute inset-x-4 top-4 bottom-10 z-[500] flex flex-col gap-3 sm:inset-x-6 sm:top-6 sm:bottom-6 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
+        <div className="pointer-events-auto flex flex-wrap items-center gap-3 self-start rounded-[20px] bg-cream-light py-3 pr-3 pl-5 shadow-lg">
           <h1 id="dispatch-full-title" className="font-display text-xl font-extrabold">
             Dispatch · full screen
           </h1>
@@ -55,15 +58,15 @@ const DispatchFullScreen = ({ drivers, loading, now }) => {
             Exit full screen
           </Link>
         </div>
-      </div>
 
-      <aside
-        aria-label="Drivers"
-        className="absolute top-24 right-4 bottom-10 z-[500] flex w-[min(340px,calc(100%-32px))] flex-col gap-3 overflow-y-auto rounded-[24px] bg-cream-light p-4 shadow-lg sm:top-6 sm:right-6 sm:bottom-auto sm:max-h-[calc(100%-48px)]"
-      >
-        <h2 className="font-display text-lg font-extrabold">Drivers</h2>
-        <DriverList drivers={drivers} loading={loading} now={now} roomy />
-      </aside>
+        <aside
+          aria-label="Drivers"
+          className="pointer-events-auto flex min-h-0 w-full flex-col gap-3 overflow-y-auto rounded-[24px] bg-cream-light p-4 shadow-lg sm:max-h-full sm:w-[340px] sm:shrink-0"
+        >
+          <h2 className="font-display text-lg font-extrabold">Drivers</h2>
+          <DriverList drivers={drivers} loading={loading} now={now} roomy />
+        </aside>
+      </div>
     </section>
   );
 };

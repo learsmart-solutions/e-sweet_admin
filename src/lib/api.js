@@ -438,26 +438,83 @@ export const resendInvite = (id) =>
     return copy(person);
   }, 400);
 
-// Changing role between the team and driver moves them across: a driver
-// made attendant is signed out of the driver app and into the dashboard.
-export const updateTeamMember = (id, { name, phone, role }) =>
+// A change the team rules don't allow. `message` is shown to the admin as
+// it is, e.g. "Musa I. is delivering #ES-1043. Remove them once it's
+// delivered."
+export class TeamRuleError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "TeamRuleError";
+  }
+}
+
+const findPerson = (id) => {
+  const person = everyone().find((p) => p.id === id);
+  if (!person) throw new NotFoundError("Team member");
+  return person;
+};
+
+// The rules the page also shows, checked here too so the real API can't be
+// talked past them. `byId` is the signed-in admin's id.
+const checkTeamChange = (person, { byId, role, removing = false }) => {
+  if (person.id === byId) {
+    if (removing) throw new TeamRuleError("You can't remove yourself. Ask another admin.");
+    if (role !== person.role) throw new TeamRuleError("You can't change your own role. Ask another admin.");
+  }
+  const losesAdmin = person.role === "admin" && person.status === "Active" && (removing || role !== "admin");
+  const otherAdmins = everyone().filter((p) => p.role === "admin" && p.status === "Active" && p.id !== person.id);
+  if (losesAdmin && otherAdmins.length === 0) {
+    throw new TeamRuleError("This is the only admin. Make someone else admin first.");
+  }
+};
+
+// A driver who's out with an order can't stop being a driver until it's
+// delivered: the order would be left with nobody to deliver it.
+const checkNotDelivering = (person) => {
+  const delivering = db.orders.find((order) => order.riderId === person.id && order.status === "On the way");
+  if (delivering) {
+    throw new TeamRuleError(`${person.name} is delivering ${delivering.code}. Wait until it's delivered.`);
+  }
+};
+
+// Their queued deliveries go back to "no driver" so someone else can take them.
+const releaseQueuedDeliveries = (riderId) => {
+  db.orders.forEach((order) => {
+    if (order.riderId === riderId && order.status !== "Completed" && order.status !== "Cancelled") {
+      order.riderId = null;
+    }
+  });
+};
+
+// Changing role between the team and driver moves them across (the
+// backend keeps team members and drivers apart, so they get a new id). A
+// driver made attendant gives up their queued deliveries. The real API ends
+// their sessions, so they log in again and land on their new home.
+export const updateTeamMember = (id, { name, phone, role }, { byId } = {}) =>
   simulateRequest(() => {
+    const current = findPerson(id);
+    checkTeamChange(current, { byId, role });
+    const leavesDriving = current.role === "driver" && role !== "driver";
+    if (leavesDriving) checkNotDelivering(current);
     checkPhoneFree(phone, id);
+
     const before = takePerson(id);
     const keepId = (before.role === "driver") === (role === "driver");
     const person = { ...before, id: keepId ? id : newPersonId(role), name: name.trim(), phone: phone.trim(), role };
     storePerson(person);
+    if (leavesDriving) releaseQueuedDeliveries(id);
     changed();
     return copy(person);
   }, 400);
 
-export const removeTeamMember = (id) =>
+export const removeTeamMember = (id, { byId } = {}) =>
   simulateRequest(() => {
+    const current = findPerson(id);
+    checkTeamChange(current, { byId, removing: true });
+    if (current.role === "driver") checkNotDelivering(current);
+
     const person = takePerson(id);
-    // Their deliveries go back to "no driver" so someone else can take them.
-    db.orders.forEach((order) => {
-      if (order.riderId === id && order.status !== "Completed") order.riderId = null;
-    });
+    if (person.role === "driver") releaseQueuedDeliveries(id);
     changed();
     return copy(person);
   }, 400);

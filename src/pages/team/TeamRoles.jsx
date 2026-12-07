@@ -7,6 +7,7 @@ import Toast from "../../components/ui/Toast";
 import useRequest from "../../hooks/useRequest";
 import {
   PhoneInUseError,
+  TeamRuleError,
   fetchPeople,
   inviteTeamMember,
   removeTeamMember,
@@ -49,6 +50,7 @@ const PermissionCell = ({ value }) => {
 
 const errorMessage = (error) => {
   if (error instanceof OfflineError) return "No internet. Nothing was changed; try again when you're back online.";
+  if (error instanceof TeamRuleError) return error.message;
   if (error instanceof PhoneInUseError) {
     // Names can end in a full stop ("Sade K."); don't add a second one.
     const sentence = error.message.endsWith(".") ? error.message : `${error.message}.`;
@@ -76,7 +78,8 @@ const TeamRoles = ({ session }) => {
   const list = people.data ?? [];
   const admins = list.filter((p) => p.role === "admin" && p.status === "Active");
   const invited = list.filter((p) => p.status === "Invited").length;
-  const isYou = (person) => person.id === session.id || (!session.id && person.name === session.name);
+  // Staff log in (auth.js) puts the account id in the session.
+  const isYou = (person) => person.id === session.id;
 
   // You can't take away your own admin rights, and there must always be one
   // active admin left to run the team.
@@ -116,7 +119,7 @@ const TeamRoles = ({ session }) => {
   const save = async (values) => {
     const member = dialog.member;
     const result = await run(() =>
-      member ? updateTeamMember(member.id, values) : inviteTeamMember(values),
+      member ? updateTeamMember(member.id, values, { byId: session.id }) : inviteTeamMember(values),
     );
     if (!result) return;
     setDialog(null);
@@ -136,7 +139,7 @@ const TeamRoles = ({ session }) => {
     const person = removing;
     setBusy(true);
     try {
-      await removeTeamMember(person.id);
+      await removeTeamMember(person.id, { byId: session.id });
       setRemoving(null);
       setDialog(null);
       say(`${person.name} removed from the team`, "info");
