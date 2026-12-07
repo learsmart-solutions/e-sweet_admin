@@ -11,7 +11,8 @@ import { needsPack } from "../../lib/packs";
 //       a dish with no choices (drinks, sides), counted
 
 // Until the kitchen reports its own times, the till shows this estimate.
-export const KITCHEN_MINUTES = 15;
+// Matches the 25 min average pickup customers are told on the site.
+export const KITCHEN_MINUTES = 25;
 
 // Figma "Plate options": "Sides · Pick up to 3".
 export const MAX_SIDES = 3;
