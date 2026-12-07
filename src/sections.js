@@ -14,6 +14,7 @@ const PickupCounter = lazy(() => import("./pages/counter/PickupCounter.jsx"));
 const TeamRoles = lazy(() => import("./pages/team/TeamRoles.jsx"));
 const KitchenOrders = lazy(() => import("./pages/kitchen/KitchenOrders.jsx"));
 const MenuPage = lazy(() => import("./pages/menu/MenuPage"));
+const OverviewPage = lazy(() => import("./pages/overview/OverviewPage.jsx"));
 
 // The one list of dashboard sections. The sidebar, routing and permission
 // checks all read it, so a section is added here and nowhere else.
@@ -28,12 +29,15 @@ const MenuPage = lazy(() => import("./pages/menu/MenuPage"));
 // dashboard; they use the driver app at /driver.
 export const SECTIONS = [
   {
+    // Part 11: today's numbers, orders waiting on staff, sold-out stock,
+    // drivers and the kitchen facts customers see. No Figma frame yet.
     id: "overview",
     path: "/overview",
     label: "Overview",
     icon: gridIcon,
     roles: ["admin", "attendant"],
-    owner: "Not designed yet",
+    owner: "Debby",
+    page: OverviewPage,
   },
   {
     id: "orders",
