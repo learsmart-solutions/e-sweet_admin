@@ -9,6 +9,7 @@ import flameIcon from "./assets/icons/flame.svg";
 import { lazy } from "react";
 
 const ComponentKit = lazy(() => import("./pages/ComponentKit"));
+const LiveOrders = lazy(() => import("./pages/orders/LiveOrders.jsx"));
 const MenuPage = lazy(() => import("./pages/menu/MenuPage"));
 
 // The one list of dashboard sections. The sidebar, routing and permission
@@ -41,6 +42,7 @@ export const SECTIONS = [
     owner: "Debby",
     // The red count in the sidebar (see useNavCounts).
     badge: "pendingOrders",
+    page: LiveOrders,
   },
   {
     id: "counter",
