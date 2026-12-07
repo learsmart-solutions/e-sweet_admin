@@ -6,6 +6,7 @@ import { ORDERS, PACK_PRICE } from "../data/orders";
 export { PACK_PRICE };
 import { CUSTOMERS, RIDERS, TEAM } from "../data/people";
 import { ADDRESS_POINTS, KITCHEN, RIDER_START } from "../data/places";
+import { inKitchen } from "./kitchen";
 
 // Where the kitchen is, for the dispatch map.
 export const KITCHEN_LOCATION = KITCHEN;
@@ -84,23 +85,34 @@ export const updateOrderStatus = (id, status) =>
     return copy(order);
   }, 400);
 
-// Stand-in for the kitchen: the chef marks an order ready this long after
-// staff send it. With the real API the kitchen's own update arrives instead.
-const SAMPLE_CHEF_MS = 8000;
+// ── Kitchen (chef) ──────────────────────────────────────────────────────
 
-const chefMarksReady = (id, delayMs) =>
-  setTimeout(() => {
-    const order = db.orders.find((entry) => entry.id === id);
-    if (!order || order.status !== "Pending" || !order.sentToKitchenAt) return;
+// Synchronous, for the red count on Kitchen orders in the sidebar.
+export const countToCook = () => db.orders.filter(inKitchen).length;
+
+// Ready on an order that's no longer in the kitchen. `cancelled` tells the
+// chef to stop cooking, rather than that the attendant moved it on.
+export class AlreadyReadyError extends Error {
+  constructor(order) {
+    super(`${order.code} isn't waiting in the kitchen any more`);
+    this.name = "AlreadyReadyError";
+    this.cancelled = order.status === "Cancelled";
+    this.cancelReason = order.cancelReason ?? null;
+  }
+}
+
+// The chef's Ready button (Figma Part 6): moves the order to Ready for
+// dispatch / Ready for pickup, so it shows as ready on the attendant's
+// Live orders and, for pickups, on the Pickup queue.
+export const markOrderReady = (id) =>
+  simulateRequest(() => {
+    const order = findOrThrow(db.orders, id, "Order");
+    if (!inKitchen(order)) throw new AlreadyReadyError(order);
     order.status = order.type === "delivery" ? "Ready for dispatch" : "Ready for pickup";
     order.history.push({ status: order.status, at: new Date().toISOString(), by: "chef" });
     changed();
-  }, delayMs);
-
-// Orders already in the kitchen in the sample data finish a bit later.
-db.orders
-  .filter((order) => order.status === "Pending" && order.sentToKitchenAt)
-  .forEach((order) => chefMarksReady(order.id, SAMPLE_CHEF_MS * 4));
+    return copy(order);
+  }, 400);
 
 // "Send to kitchen": the order stays Pending (a Scheduled one becomes
 // Pending) and waits for the chef to mark it ready.
@@ -112,7 +124,6 @@ export const sendToKitchen = (id) =>
     order.isNew = false;
     order.sentToKitchenAt = at;
     order.history.push({ status: "Sent to kitchen", at });
-    chefMarksReady(id, SAMPLE_CHEF_MS);
     changed();
     return copy(order);
   }, 400);
@@ -226,7 +237,6 @@ export const createWalkInOrder = ({ customer, items, packs, note, payment }) =>
       ],
     };
     db.orders.unshift(order);
-    chefMarksReady(id, SAMPLE_CHEF_MS * 2);
     changed();
     return copy(order);
   }, 500);

@@ -1,4 +1,5 @@
 import { formatClock } from "../../lib/format";
+import { inKitchen } from "../../lib/kitchen";
 
 // Board rules for Live orders: which column an order sits in, which button
 // moves it on, and the filter chips. Statuses are the StatusPill labels
@@ -46,8 +47,7 @@ export const readyStatus = (order) =>
   isDelivery(order) ? "Ready for dispatch" : "Ready for pickup";
 
 // Sent to the kitchen and waiting for the chef to mark it ready.
-export const inKitchen = (order) =>
-  order.status === "Pending" && Boolean(order.sentToKitchenAt);
+export { inKitchen };
 
 export const KITCHEN_WAITING_LABEL = "In the kitchen · waiting for the chef";
 
