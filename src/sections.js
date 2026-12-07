@@ -11,6 +11,7 @@ import { lazy } from "react";
 const ComponentKit = lazy(() => import("./pages/ComponentKit"));
 const LiveOrders = lazy(() => import("./pages/orders/LiveOrders.jsx"));
 const PickupCounter = lazy(() => import("./pages/counter/PickupCounter.jsx"));
+const TeamRoles = lazy(() => import("./pages/team/TeamRoles.jsx"));
 const MenuPage = lazy(() => import("./pages/menu/MenuPage"));
 
 // The one list of dashboard sections. The sidebar, routing and permission
@@ -100,6 +101,7 @@ export const SECTIONS = [
     icon: shieldIcon,
     roles: ["admin"],
     owner: "Aneeq",
+    page: TeamRoles,
   },
   {
     // Every shared component with sample data, to check against Figma.

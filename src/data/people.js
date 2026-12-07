@@ -104,6 +104,28 @@ export const CUSTOMERS = [
     spent: 22600,
     lastOrder: "2026-12-01",
   },
+  {
+    id: "c-bisi",
+    name: "Bisi Ogunleye",
+    phone: "0800 000 0107",
+    address: "7 Joju Road, Sango Otta",
+    landmark: "Yellow bungalow after the mosque",
+    joined: "2026-10-05",
+    orders: 7,
+    spent: 38900,
+    lastOrder: "2026-12-04",
+  },
+  {
+    id: "c-kemi",
+    name: "Kemi Ajayi",
+    phone: "0800 000 0108",
+    address: "Ota Industrial Estate, Gate 2",
+    landmark: "Ask for the canteen",
+    joined: "2026-11-02",
+    orders: 3,
+    spent: 41700,
+    lastOrder: "2026-12-04",
+  },
 ];
 
 // role: "admin" | "attendant" | "chef" (drivers are listed separately
@@ -117,9 +139,11 @@ export const TEAM = [
   { id: "t-tunde", name: "Tunde E.", role: "chef", phone: "0800 000 0205", status: "Active", lastSeen: "Online now" },
 ];
 
-// status: "Available" | "On the way" | "Offline" (see StatusPill).
+// `online` is the rider's own switch in the rider app. fetchRiders adds
+// `status` ("Available" | "On the way" | "Offline", see StatusPill) and
+// `deliveredToday` from the orders.
 export const RIDERS = [
-  { id: "r-musa", name: "Musa I.", phone: "0800 000 0301", bike: "Bike · OTA 112 KJ", status: "On the way", deliveriesToday: 5 },
-  { id: "r-segun", name: "Segun A.", phone: "0800 000 0302", bike: "Bike · OTA 478 LM", status: "Available", deliveriesToday: 3 },
-  { id: "r-yusuf", name: "Yusuf B.", phone: "0800 000 0303", bike: "Bike · OTA 905 PQ", status: "Offline", deliveriesToday: 0 },
+  { id: "r-musa", name: "Musa I.", phone: "0800 000 0301", bike: "Bike · OTA 112 KJ", online: true },
+  { id: "r-segun", name: "Segun A.", phone: "0800 000 0302", bike: "Bike · OTA 478 LM", online: true },
+  { id: "r-yusuf", name: "Yusuf B.", phone: "0800 000 0303", bike: "Bike · OTA 905 PQ", online: false },
 ];

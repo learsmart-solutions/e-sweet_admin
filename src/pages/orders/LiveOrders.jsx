@@ -6,10 +6,10 @@ import OrderCard from "../../components/ui/OrderCard";
 import ConfirmDialog from "../../components/ui/ConfirmDialog";
 import Switch from "../../components/ui/Switch";
 import Toast from "../../components/ui/Toast";
-import SidePanel from "../../components/ui/SidePanel";
 import useRequest from "../../hooks/useRequest";
 import useMediaQuery from "../../hooks/useMediaQuery";
 import useOnlineStatus from "../../hooks/useOnlineStatus";
+import useRiderLocations from "../../hooks/useRiderLocations";
 import {
   assignRider,
   cancelOrder,
@@ -20,6 +20,7 @@ import {
   updateOrderStatus,
 } from "../../lib/api";
 import { OfflineError } from "../../lib/request";
+import { Link } from "../../lib/router";
 import { ROLES } from "../../lib/session";
 import { formatClock, formatDay, formatNaira } from "../../lib/format";
 import listIcon from "../../assets/icons/list.svg";
@@ -31,6 +32,7 @@ import wifiOffIcon from "../../assets/icons/wifi-off.svg";
 import refreshIcon from "../../assets/icons/refresh.svg";
 import AssignRiderDialog from "./AssignRiderDialog";
 import DispatchPanel from "./DispatchPanel";
+import DispatchFullScreen from "./DispatchFullScreen";
 import KitchenWaiting from "./KitchenWaiting";
 import OrderDetailPanel from "./OrderDetailPanel";
 import { playNewOrderChime, useSoundSetting } from "./newOrderSound";
@@ -163,7 +165,8 @@ const NoOrdersToday = () => (
 
 // ── Page ────────────────────────────────────────────────────────────────
 
-const LiveOrders = ({ session }) => {
+const LiveOrders = ({ session, route }) => {
+  const fullScreen = route === "/orders/dispatch";
   const wide = useMediaQuery(WIDE_QUERY);
   const online = useOnlineStatus();
   const orders = useRequest(fetchOrders);
@@ -172,7 +175,6 @@ const LiveOrders = ({ session }) => {
   const [filter, setFilter] = useState("all");
   const [query, setQuery] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
-  const [dispatchOpen, setDispatchOpen] = useState(false);
   const headerRef = useRef(null);
 
   // Tablet: tapping the search button opens the box ready to type in.
@@ -232,7 +234,13 @@ const LiveOrders = ({ session }) => {
     seenIds.current = ids;
   }, [orders.data, soundOn]);
 
-  const riderList = ridersWithJobs(riders.data ?? [], allOrders);
+  // Drivers with the order they carry and their live position.
+  const fixes = useRiderLocations();
+  const riderList = ridersWithJobs(riders.data ?? [], allOrders).map((rider) => ({
+    ...rider,
+    fix: fixes[rider.id],
+  }));
+  const driversLoading = riders.status === "loading" && !riders.data;
   const findOrder = (id) => allOrders.find((order) => order.id === id) ?? null;
   const openOrder = findOrder(openId);
   const cancelling = findOrder(cancelId);
@@ -388,17 +396,11 @@ const LiveOrders = ({ session }) => {
                     <img src={searchIcon} alt="" width="20" height="20" className="size-5" />
                   </button>
                 )}
-                {/* Figma: dispatch opens from this button as a full-screen
-                    map (Part 2). Until that's built it opens the same
-                    riders and map as the laptop's Dispatch panel. */}
-                <button
-                  type="button"
-                  onClick={() => setDispatchOpen(true)}
-                  aria-label="Drivers and dispatch"
-                  className={roundButton}
-                >
+                {/* Figma tablet: dispatch opens from this button as the
+                    full-screen map. */}
+                <Link to="/orders/dispatch" aria-label="Dispatch map" className={roundButton}>
                   <img src={navigationIcon} alt="" width="20" height="20" className="size-5" />
-                </button>
+                </Link>
               </div>
             )
           }
@@ -502,32 +504,13 @@ const LiveOrders = ({ session }) => {
           );
         })}
 
-        {wide && (
-          <DispatchPanel
-            riders={riderList}
-            loading={riders.status === "loading" && !riders.data}
-            dimmed={paused}
-            now={now}
-          />
+        {/* The full-screen map replaces it while open (one map at a time). */}
+        {wide && !fullScreen && (
+          <DispatchPanel drivers={riderList} loading={driversLoading} dimmed={paused} now={now} />
         )}
       </div>
 
-      {/* Tablet: the same riders and map, opened from the arrow button. */}
-      <SidePanel
-        open={dispatchOpen && !wide}
-        onClose={() => setDispatchOpen(false)}
-        title="Dispatch"
-        subtitle="Drivers and where they are"
-        width={420}
-      >
-        <DispatchPanel
-          embedded
-          riders={riderList}
-          loading={riders.status === "loading" && !riders.data}
-          dimmed={paused}
-          now={now}
-        />
-      </SidePanel>
+      {fullScreen && <DispatchFullScreen drivers={riderList} loading={driversLoading} now={now} />}
 
       <OrderDetailPanel
         order={openOrder}

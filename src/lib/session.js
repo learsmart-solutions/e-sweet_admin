@@ -4,7 +4,9 @@ import { useSyncExternalStore } from "react";
 // localStorage until Olamide's backend issues real sessions (httpOnly
 // cookies), at which point `useSession` reads the server's answer instead.
 //
-// session = { name, phone, role: "admin" | "attendant" | "chef" | "driver" }
+// session = { id, name, phone, role: "admin" | "attendant" | "chef" | "driver" }
+// For drivers, `id` is their rider id (riders in the data and API; the
+// driver app reads its deliveries with it).
 //
 // Roles as settled on 4 Dec: attendants run the counter and live orders and
 // send each order to the kitchen; chefs see the kitchen and the menu and

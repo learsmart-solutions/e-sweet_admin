@@ -1,25 +1,21 @@
-import React, { Suspense, useEffect } from "react";
-import { Link, navigate, useRoute } from "./lib/router";
+import React, { Suspense, lazy } from "react";
+import { Link, useRoute } from "./lib/router";
 import { homeFor, homeNameFor, useSession } from "./lib/session";
 import { canOpen, findSection } from "./sections";
 import AdminShell from "./components/shell/AdminShell";
 import EmptyState from "./components/EmptyState";
+import Redirect from "./components/Redirect";
 import { buttonStyles } from "./components/buttonStyles";
 import ComingSoon from "./pages/ComingSoon";
-import DriverStandIn from "./pages/DriverStandIn";
 import NoPermission from "./pages/NoPermission";
 import LogInPage from "./pages/auth/LogInPage";
 import ActivatePage from "./pages/auth/ActivatePage";
 import ForgotPasswordPage from "./pages/auth/ForgotPasswordPage";
 
-// Moves to `to` after render; used for every redirect below so routing
-// stays a plain function of (route, session).
-const Redirect = ({ to }) => {
-  useEffect(() => {
-    navigate(to, { replace: true });
-  }, [to]);
-  return null;
-};
+// The driver app (Figma "Rider app") is only loaded on drivers' phones.
+// Its files live in pages/rider/; the role and URL are "driver".
+const RiderApp = lazy(() => import("./pages/rider/RiderApp"));
+const RiderLogIn = lazy(() => import("./pages/rider/RiderLogIn"));
 
 // Pages for people who aren't signed in. Signed-in people are sent home.
 const PUBLIC_PAGES = {
@@ -47,16 +43,34 @@ const App = () => {
   const route = useRoute();
   const session = useSession();
 
+  const driverRoute = route === "/driver" || route.startsWith("/driver/");
+
+  // The driver app has its own log in (Figma "Rider · Log in"); everyone
+  // else uses the staff pages. Signed-in people are sent home.
+  if (route === "/driver/login") {
+    if (session) return <Redirect to={homeFor(session.role)} />;
+    return (
+      <Suspense fallback={null}>
+        <RiderLogIn />
+      </Suspense>
+    );
+  }
   const PublicPage = PUBLIC_PAGES[route];
   if (PublicPage) {
     return session ? <Redirect to={homeFor(session.role)} /> : <PublicPage />;
   }
-  if (!session) return <Redirect to="/login" />;
+  // Signed out: drivers' links go to the driver log in.
+  if (!session) return <Redirect to={driverRoute ? "/driver/login" : "/login"} />;
 
   // Drivers only ever see the driver app; everyone else only the dashboard.
-  const driverRoute = route === "/driver" || route.startsWith("/driver/");
   if (session.role === "driver") {
-    return driverRoute ? <DriverStandIn session={session} /> : <Redirect to="/driver" />;
+    return driverRoute ? (
+      <Suspense fallback={null}>
+        <RiderApp session={session} route={route} />
+      </Suspense>
+    ) : (
+      <Redirect to="/driver" />
+    );
   }
   if (route === "/" || driverRoute) return <Redirect to={homeFor(session.role)} />;
 
