@@ -14,6 +14,7 @@ const PickupCounter = lazy(() => import("./pages/counter/PickupCounter.jsx"));
 const TeamRoles = lazy(() => import("./pages/team/TeamRoles.jsx"));
 const KitchenOrders = lazy(() => import("./pages/kitchen/KitchenOrders.jsx"));
 const MenuPage = lazy(() => import("./pages/menu/MenuPage"));
+const SalesAnalytics = lazy(() => import("./pages/analytics/SalesAnalytics.jsx"));
 
 // The one list of dashboard sections. The sidebar, routing and permission
 // checks all read it, so a section is added here and nowhere else.
@@ -87,6 +88,7 @@ export const SECTIONS = [
     icon: chartIcon,
     roles: ["admin"],
     owner: "Heritage",
+    page: SalesAnalytics,
   },
   {
     id: "customers",
