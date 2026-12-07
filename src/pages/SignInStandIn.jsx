@@ -7,10 +7,10 @@ import BrandLogo from "../components/BrandLogo";
 // building. It signs in as a sample person in each role so the shell,
 // navigation and permissions can be tried before log in and the API exist.
 const SAMPLE_PEOPLE = [
-  { name: "Heritage A.", role: "admin" },
-  { name: "Sade K.", role: "attendant" },
-  { name: "Tunde E.", role: "chef" },
-  { name: "Musa I.", role: "driver" },
+  { id: "t-heritage", name: "Heritage A.", role: "admin" },
+  { id: "t-sade", name: "Sade K.", role: "attendant" },
+  { id: "t-tunde", name: "Tunde E.", role: "chef" },
+  { id: "r-musa", name: "Musa I.", role: "driver" },
 ];
 
 const SignInStandIn = () => {
