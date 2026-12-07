@@ -23,15 +23,15 @@ export const formatClock = (isoTime) =>
     minute: "2-digit",
   });
 
-// A dish's choices for the menu table: "Protein (pick at least 1) · 3
-// extras". A plate can take more than one protein.
+// A dish's choices for the menu table: "Protein (pick at least 1) · 3 extras",
+// or "—" when there are none (Figma). A plate can take more than one protein.
 export const formatChoices = (dish) =>
   [
     dish.proteins?.length ? "Protein (pick at least 1)" : null,
     dish.extras?.length ? `${dish.extras.length} extras` : null,
   ]
     .filter(Boolean)
-    .join(" · ") || "No choices";
+    .join(" · ") || "—";
 
 // "Friday 21 Nov"
 export const formatDay = (isoTime) =>

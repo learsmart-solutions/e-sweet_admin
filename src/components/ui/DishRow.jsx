@@ -9,14 +9,16 @@ import moreIcon from "../../assets/icons/more.svg";
 // Stock. The switch flips "In stock" / "Sold out"; hidden dishes (off the
 // menu) show "Off menu" and a Hidden tag.
 //
-// Props: dish (from src/data/menu.js), onStockChange(inStock), onMore().
+// Props: dish (from src/data/menu.js), onStockChange(inStock), onMore()
+// (leave it out to hide the ⋯ button, e.g. for roles that can't edit),
+// moreLabel (the ⋯ button's name), busy (switch off while saving).
 const STOCK_TEXT = {
   "in-stock": { label: "In stock", className: "text-leaf" },
   "sold-out": { label: "Sold out", className: "text-tomato" },
   hidden: { label: "Off menu", className: "text-muted" },
 };
 
-const DishRow = ({ dish, onStockChange, onMore }) => {
+const DishRow = ({ dish, onStockChange, onMore, moreLabel, busy = false }) => {
   const dimmed = dish.stock !== "in-stock";
   const stock = STOCK_TEXT[dish.stock];
 
@@ -50,19 +52,23 @@ const DishRow = ({ dish, onStockChange, onMore }) => {
         <Switch
           checked={dish.stock === "in-stock"}
           onChange={onStockChange}
-          disabled={dish.stock === "hidden"}
+          disabled={dish.stock === "hidden" || busy}
           label={`${dish.name} in stock`}
         />
         <span className={`text-[13px] font-bold ${stock.className}`}>{stock.label}</span>
       </div>
-      <button
-        type="button"
-        onClick={onMore}
-        aria-label={`More for ${dish.name}`}
-        className="grid size-8 shrink-0 place-items-center rounded-full outline-none hover:bg-sand focus-visible:ring-2 focus-visible:ring-tomato"
-      >
-        <img src={moreIcon} alt="" width="20" height="20" />
-      </button>
+      {onMore ? (
+        <button
+          type="button"
+          onClick={onMore}
+          aria-label={moreLabel ?? `More for ${dish.name}`}
+          className="grid size-8 shrink-0 place-items-center rounded-full outline-none hover:bg-sand focus-visible:ring-2 focus-visible:ring-tomato"
+        >
+          <img src={moreIcon} alt="" width="20" height="20" />
+        </button>
+      ) : (
+        <span aria-hidden="true" className="size-8 shrink-0" />
+      )}
     </div>
   );
 };

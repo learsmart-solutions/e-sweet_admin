@@ -16,7 +16,7 @@ const PageHeader = ({ title, subtitle, search, actions }) => (
     </div>
 
     {search && (
-      <label className="flex h-[42px] w-[280px] shrink-0 items-center gap-2 rounded-full border border-ink/15 bg-cream-light px-3.5 focus-within:border-ink">
+      <label className="flex h-[42px] w-full shrink-0 sm:w-[280px] items-center gap-2 rounded-full border border-ink/15 bg-cream-light px-3.5 focus-within:border-ink">
         <img src={searchIcon} alt="" width="16" height="16" className="size-4 shrink-0" />
         <span className="sr-only">{search.label ?? search.placeholder}</span>
         <input
