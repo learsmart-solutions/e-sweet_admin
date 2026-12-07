@@ -9,6 +9,7 @@ import useOnlineStatus from "../../hooks/useOnlineStatus";
 import { AlreadyReadyError, fetchOrders, markOrderReady } from "../../lib/api";
 import { OfflineError } from "../../lib/request";
 import { formatDay, formatWaiting } from "../../lib/format";
+import { inKitchen } from "../../lib/kitchen";
 import wifiOffIcon from "../../assets/icons/wifi-off.svg";
 import truckIcon from "../../assets/icons/truck.svg";
 import bagIcon from "../../assets/icons/bag.svg";
@@ -24,9 +25,13 @@ const NEW_FOR_MS = 2 * 60 * 1000;
 // "Sent to attendant" shows the most recent ones the chef finished.
 const SENT_LIST_LENGTH = 8;
 
-const isToCook = (order) => order.status === "Pending" && Boolean(order.sentToKitchenAt);
-
 const readyEntry = (order) => [...order.history].reverse().find((entry) => entry.by === "chef");
+
+const isToday = (isoTime, now) => new Date(isoTime).toDateString() === new Date(now).toDateString();
+
+// "#ES-1051 was cancelled (Item sold out). Stop cooking it."
+const cancelledMessage = (code, reason) =>
+  `${code} was cancelled${reason ? ` (${reason})` : ""}. Stop cooking it.`;
 
 const isDelivery = (order) => order.type === "delivery";
 
@@ -45,6 +50,7 @@ const Tick = ({ size = 14 }) => (
 
 const KitchenCard = ({ order, now, disabled, onReady }) => {
   const isNew = now - Date.parse(order.sentToKitchenAt) < NEW_FOR_MS;
+  const waiting = formatWaiting(order.sentToKitchenAt, now);
   return (
     <article
       aria-label={`Order ${order.code}`}
@@ -61,8 +67,8 @@ const KitchenCard = ({ order, now, disabled, onReady }) => {
         )}
         <span className="ml-auto text-[13px] font-semibold whitespace-nowrap text-muted">
           <span className="sr-only">Sent </span>
-          {formatWaiting(order.sentToKitchenAt, now)}
-          {formatWaiting(order.sentToKitchenAt, now) !== "Just now" && <span className="sr-only"> ago</span>}
+          {waiting}
+          {waiting !== "Just now" && <span className="sr-only"> ago</span>}
         </span>
       </div>
 
@@ -122,6 +128,24 @@ const NothingToCook = () => (
   </div>
 );
 
+const SentRow = ({ order, now }) => {
+  const waiting = formatWaiting(readyEntry(order).at, now);
+  return (
+    <li className="flex items-center gap-3 rounded-2xl bg-cream-light px-4 py-3.5">
+      <span className="grid size-7 shrink-0 place-items-center rounded-full bg-leaf">
+        <Tick />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block font-display text-base font-extrabold">{order.code}</span>
+        <span className="block text-xs text-muted">
+          {isDelivery(order) ? "Delivery" : "Pickup"} · {waiting === "Just now" ? "just now" : `${waiting} ago`}
+        </span>
+      </span>
+      <span className="rounded-full bg-leaf px-2.5 py-0.5 text-xs font-bold text-cream-light">Ready</span>
+    </li>
+  );
+};
+
 // ── Page ────────────────────────────────────────────────────────────────
 
 const KitchenOrders = () => {
@@ -142,26 +166,55 @@ const KitchenOrders = () => {
   const toCook = useMemo(
     () =>
       (orders.data ?? [])
-        .filter(isToCook)
+        .filter(inKitchen)
         .sort((a, b) => Date.parse(a.sentToKitchenAt) - Date.parse(b.sentToKitchenAt)),
     [orders.data],
   );
+  // Today's finished orders, leaving out any the attendant cancelled after.
   const sent = useMemo(
     () =>
       (orders.data ?? [])
-        .filter((order) => !isToCook(order) && readyEntry(order))
+        .filter((order) => {
+          if (inKitchen(order) || order.status === "Cancelled") return false;
+          const entry = readyEntry(order);
+          return entry && isToday(entry.at, now);
+        })
         .sort((a, b) => Date.parse(readyEntry(b).at) - Date.parse(readyEntry(a).at))
         .slice(0, SENT_LIST_LENGTH),
-    [orders.data],
+    [orders.data, now],
   );
 
-  // Chime when the attendant sends a new order (never on the first load).
+  // When an order that was in To cook comes back Cancelled, tell the chef
+  // to stop cooking it, so the card doesn't just vanish.
+  const [shownData, setShownData] = useState(null);
+  if (orders.data && orders.data !== shownData) {
+    const cancelled = shownData
+      ? orders.data.filter(
+          (order) =>
+            order.status === "Cancelled" &&
+            shownData.some((before) => before.id === order.id && inKitchen(before)),
+        )
+      : [];
+    if (cancelled.length === 1) {
+      const [order] = cancelled;
+      setToast({ id: `cancel-${order.id}`, message: cancelledMessage(order.code, order.cancelReason), tone: "error" });
+    } else if (cancelled.length > 1) {
+      const codes = cancelled.map((order) => order.code).join(", ");
+      setToast({ id: `cancel-${codes}`, message: `${codes} were cancelled. Stop cooking them.`, tone: "error" });
+    }
+    setShownData(orders.data);
+  }
+
+  // Chime when the attendant sends a new order or cancels one being cooked
+  // (never on the first load).
   const seen = useRef(null);
   useEffect(() => {
     if (!orders.data) return;
     const ids = new Set(toCook.map((order) => order.id));
     const arrived = seen.current && [...ids].some((id) => !seen.current.has(id));
-    if (arrived && soundOn) playNewOrderChime();
+    const cancelled =
+      seen.current && orders.data.some((order) => order.status === "Cancelled" && seen.current.has(order.id));
+    if ((arrived || cancelled) && soundOn) playNewOrderChime();
     seen.current = ids;
   }, [orders.data, toCook, soundOn]);
 
@@ -171,7 +224,8 @@ const KitchenOrders = () => {
   };
   const clearToast = useCallback(() => setToast(null), []);
 
-  // One request per tap; each card is busy on its own until it finishes.
+  // One request per tap; each card is busy on its own until the screen has
+  // the new data, so a quick second tap can't hit a card that's leaving.
   const ready = async (order) => {
     setBusyIds((ids) => new Set(ids).add(order.id));
     try {
@@ -182,11 +236,14 @@ const KitchenOrders = () => {
         error instanceof OfflineError
           ? "No internet. Nothing was changed; try again when you're back online."
           : error instanceof AlreadyReadyError
-            ? `${order.code} was already moved on by the attendant.`
+            ? error.cancelled
+              ? cancelledMessage(order.code, error.cancelReason)
+              : `${order.code} was already moved on by the attendant.`
             : "Something went wrong. Nothing was changed; try again.",
         "error",
       );
     } finally {
+      await orders.refresh();
       setBusyIds((ids) => {
         const next = new Set(ids);
         next.delete(order.id);
@@ -302,21 +359,7 @@ const KitchenOrders = () => {
               <li className="px-1 py-4 text-sm text-muted">Nothing marked ready yet today.</li>
             )}
             {sent.map((order) => (
-              <li key={order.id} className="flex items-center gap-3 rounded-2xl bg-cream-light px-4 py-3.5">
-                <span className="grid size-7 shrink-0 place-items-center rounded-full bg-leaf">
-                  <Tick />
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block font-display text-base font-extrabold">{order.code}</span>
-                  <span className="block text-xs text-muted">
-                    {isDelivery(order) ? "Delivery" : "Pickup"} ·{" "}
-                    {formatWaiting(readyEntry(order).at, now) === "Just now"
-                      ? "just now"
-                      : `${formatWaiting(readyEntry(order).at, now)} ago`}
-                  </span>
-                </span>
-                <span className="rounded-full bg-leaf px-2.5 py-0.5 text-xs font-bold text-cream-light">Ready</span>
-              </li>
+              <SentRow key={order.id} order={order} now={now} />
             ))}
           </ul>
         </section>

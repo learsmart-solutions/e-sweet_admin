@@ -6,6 +6,7 @@ import { ORDERS, PACK_PRICE } from "../data/orders";
 export { PACK_PRICE };
 import { CUSTOMERS, RIDERS, TEAM } from "../data/people";
 import { ADDRESS_POINTS, KITCHEN, RIDER_START } from "../data/places";
+import { inKitchen } from "./kitchen";
 
 // Where the kitchen is, for the dispatch map.
 export const KITCHEN_LOCATION = KITCHEN;
@@ -86,16 +87,17 @@ export const updateOrderStatus = (id, status) =>
 
 // ── Kitchen (chef) ──────────────────────────────────────────────────────
 
-// An order the attendant sent to the kitchen and the chef hasn't finished.
-const isToCook = (order) => order.status === "Pending" && Boolean(order.sentToKitchenAt);
-
 // Synchronous, for the red count on Kitchen orders in the sidebar.
-export const countToCook = () => db.orders.filter(isToCook).length;
+export const countToCook = () => db.orders.filter(inKitchen).length;
 
+// Ready on an order that's no longer in the kitchen. `cancelled` tells the
+// chef to stop cooking, rather than that the attendant moved it on.
 export class AlreadyReadyError extends Error {
-  constructor(code) {
-    super(`${code} isn't waiting in the kitchen any more`);
+  constructor(order) {
+    super(`${order.code} isn't waiting in the kitchen any more`);
     this.name = "AlreadyReadyError";
+    this.cancelled = order.status === "Cancelled";
+    this.cancelReason = order.cancelReason ?? null;
   }
 }
 
@@ -105,7 +107,7 @@ export class AlreadyReadyError extends Error {
 export const markOrderReady = (id) =>
   simulateRequest(() => {
     const order = findOrThrow(db.orders, id, "Order");
-    if (!isToCook(order)) throw new AlreadyReadyError(order.code);
+    if (!inKitchen(order)) throw new AlreadyReadyError(order);
     order.status = order.type === "delivery" ? "Ready for dispatch" : "Ready for pickup";
     order.history.push({ status: order.status, at: new Date().toISOString(), by: "chef" });
     changed();
