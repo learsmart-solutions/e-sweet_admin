@@ -395,6 +395,27 @@ const everyone = () => [...db.team, ...db.riders.map(driverAsPerson)];
 
 export const fetchPeople = () => simulateRequest(() => copy(everyone()));
 
+// For the stand-in log in (auth.js), which wraps its own requests. Phones
+// are national digits without the 0, like auth.js: "8000000201".
+const national = (phone) => digits(phone).replace(/^234(?=\d{10})/, "").replace(/^0/, "");
+export const personByPhone = (phone) => {
+  const person = everyone().find((p) => national(p.phone) === phone);
+  return person ? copy(person) : null;
+};
+export const personById = (id) => {
+  const person = everyone().find((p) => p.id === id);
+  return person ? copy(person) : null;
+};
+
+// Setting a password from the invite SMS makes an invited person Active.
+export const markJoined = (id) => {
+  const member = db.team.find((p) => p.id === id);
+  const rider = db.riders.find((r) => r.id === id);
+  if (member) Object.assign(member, { status: "Active", lastSeen: "Online now" });
+  if (rider) rider.invited = false;
+  if (member || rider) changed();
+};
+
 export class PhoneInUseError extends Error {
   constructor(name) {
     super(`This number is already used by ${name}`);
@@ -587,23 +608,7 @@ export const setRiderOnline = (riderId, online) =>
     return copy(withRiderStatus(rider));
   }, 300);
 
-// Stand-in for the rider log in: any password works for a sample rider's
-// phone number. The real check happens in the API.
-export class WrongLoginError extends Error {
-  constructor() {
-    super("Phone number or password is wrong");
-    this.name = "WrongLoginError";
-  }
-}
-
 const digits = (phone) => phone.replace(/\D/g, "");
-
-export const riderLogIn = (phone) =>
-  simulateRequest(() => {
-    const rider = db.riders.find((entry) => digits(entry.phone) === digits(phone));
-    if (!rider) throw new WrongLoginError();
-    return { id: rider.id, name: rider.name, phone: rider.phone, role: "driver" };
-  }, 500);
 
 // ── Live driver locations ───────────────────────────────────────────────
 

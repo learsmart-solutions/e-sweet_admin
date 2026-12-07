@@ -145,5 +145,5 @@ export const TEAM = [
 export const RIDERS = [
   { id: "r-musa", name: "Musa I.", phone: "0800 000 0301", bike: "Bike · OTA 112 KJ", online: true },
   { id: "r-segun", name: "Segun A.", phone: "0800 000 0302", bike: "Bike · OTA 478 LM", online: true },
-  { id: "r-yusuf", name: "Yusuf B.", phone: "0800 000 0303", bike: "Bike · OTA 905 PQ", online: false },
+  { id: "r-yusuf", name: "Yusuf B.", phone: "0800 000 0303", bike: "Bike · OTA 905 PQ", online: false, invited: true },
 ];

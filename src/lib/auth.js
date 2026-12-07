@@ -1,5 +1,6 @@
 import { simulateRequest } from "./request";
 import { ACCOUNTS } from "../data/accounts";
+import { markJoined, personById, personByPhone } from "./api";
 
 // Stand-in auth API for staff (every role uses the same log in). Phone
 // numbers are passed as national digits without the 0: "8035550101".
@@ -38,9 +39,12 @@ import { ACCOUNTS } from "../data/accounts";
 //   short-lived token instead of sending the code twice.
 // - Admins get an authenticator app step later (decided 4 Dec).
 //
-// TODO: once PR #6 lands, read the team list from api.js (which the Team &
-// roles page edits) instead of the fixed ACCOUNTS list, so people removed
-// or given a new role there are logged out and can't log in here.
+// Who can log in comes from the team list in api.js, which the Team &
+// roles page edits: removed people can't log in, invited ones activate
+// with the code from their invite SMS, and changing someone's role or
+// removing them ends their session (see isSessionCurrent). Drivers use the
+// same log in from /driver/login. This file only keeps the passwords, by
+// phone number; ACCOUNTS seeds the sample ones.
 
 const MINUTE = 60 * 1000;
 const HOUR = 60 * MINUTE;
@@ -66,13 +70,16 @@ export class AuthError extends Error {
   }
 }
 
-const accounts = structuredClone(ACCOUNTS);
+// phone → { password, invitedAt }. A new number or new invite starts
+// with no password; changing someone's number leaves them to reset it.
+const logins = new Map(
+  ACCOUNTS.map((account) => [account.phone, { password: account.password, invitedAt: account.invitedAt }]),
+);
 const failures = new Map(); // phone → { count, lockedUntil }
 const codes = new Map(); // `${purpose}:${phone}` → { code, sentAt, expiresAt, tries }
 const sends = new Map(); // phone → times codes were sent, oldest first
 const wrongCodes = new Map(); // phone → { count, since }
 
-const findAccount = (phone) => accounts.find((account) => account.phone === phone);
 // `id` is the team member's or rider's id; the driver app (PR #6) reads a
 // driver's deliveries with it.
 const sessionFor = (account) => ({
@@ -107,9 +114,41 @@ const checkCodeLimit = (phone, now) => {
 };
 
 // Invited people already got their first code in the invite SMS.
-accounts
-  .filter((account) => account.status === "invited")
-  .forEach((account) => issueCode(account.phone, "activate", account.invitedAt));
+ACCOUNTS.filter((account) => account.status === "invited").forEach((account) =>
+  issueCode(account.phone, "activate", account.invitedAt),
+);
+
+// The account for a number, from the team list, or undefined.
+// account = { id, name, role, phone, status: "active" | "invited", password }
+const findAccount = (phone) => {
+  const person = personByPhone(phone);
+  if (!person) return undefined;
+  const invited = person.status === "Invited";
+  let login = logins.get(phone);
+  if (invited && !login?.invitedAt) {
+    // Invited on Team & roles since the page loaded (or invited again):
+    // their invite SMS carries the first code.
+    login = { password: null, invitedAt: Date.now() };
+    logins.set(phone, login);
+    issueCode(phone, "activate", login.invitedAt);
+  }
+  return {
+    id: person.id,
+    name: person.name,
+    role: person.role,
+    phone,
+    status: invited ? "invited" : "active",
+    password: invited ? null : (login?.password ?? null),
+  };
+};
+
+// False once the signed-in person has been removed, given another role
+// or no longer has an active account. The real API ends those sessions
+// itself; the app signs them out when this turns false.
+export const isSessionCurrent = (session) => {
+  const person = personById(session.id);
+  return Boolean(person && person.role === session.role && person.status === "Active");
+};
 
 export const logIn = (phone, password) =>
   simulateRequest(() => {
@@ -205,9 +244,8 @@ export const setPassword = (phone, purpose, code, password) =>
     // an expired invite. (Codes for anyone else never match anyway.)
     const allowed = purpose === "reset" ? "active" : "invited";
     if (account?.status !== allowed) throw new AuthError("no-code");
-    account.password = password;
-    account.status = "active";
-    account.invitedAt = null;
+    logins.set(phone, { password, invitedAt: null });
+    if (purpose === "activate") markJoined(account.id);
     codes.delete(`${purpose}:${phone}`);
     failures.delete(phone);
     wrongCodes.delete(phone);
