@@ -9,13 +9,26 @@
   // Must match the Worker's name in the Cloudflare dashboard.
   "name": "e-sweet-admin",
   "compatibility_date": "2026-11-30",
+  // Forwards /api/* to the e'sweet API; everything else is the app's files.
+  "main": "./worker/index.js",
   "assets": {
     // Vite's build output.
     "directory": "./dist",
+    "binding": "ASSETS",
+    // /api/* runs the Worker first, even for a page a browser opens, so it
+    // reaches the API instead of the app's index.html.
+    "run_worker_first": ["/api/*"],
     // The app has its own router (/orders, /menu, /rider, …), so a browser
     // opening any path that isn't a file gets index.html.
     "not_found_handling": "single-page-application"
   },
-  // Required by `wrangler preview`, even when empty.
-  "previews": {}
+  // The e'sweet API (worker/index.js forwards /api/* to it). Staging for now;
+  // switch to "e-sweet-api-production" when the admin app goes live.
+  "services": [{ "binding": "API", "service": "e-sweet-api-staging" }],
+  // Settings for Worker Previews, used by `wrangler preview`. Previews don't
+  // get service bindings automatically, so the API binding is repeated here;
+  // previews always use the staging API.
+  "previews": {
+    "services": [{ "binding": "API", "service": "e-sweet-api-staging" }]
+  }
 }
