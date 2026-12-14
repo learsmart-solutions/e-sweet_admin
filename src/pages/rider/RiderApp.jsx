@@ -2,7 +2,13 @@ import React, { useState } from "react";
 import { navigate } from "../../lib/router";
 import { signOut } from "../../lib/session";
 import { ApiError, OfflineError } from "../../lib/request";
-import { fetchRiderDay, markDelivered, setRiderOnline, updateOrderStatus } from "../../lib/api";
+import {
+  fetchRiderDay,
+  markDelivered,
+  markDeliveryFailed,
+  setRiderOnline,
+  updateOrderStatus,
+} from "../../lib/api";
 import useRequest from "../../hooks/useRequest";
 import Redirect from "../../components/Redirect";
 import RiderBar from "./RiderBar";
@@ -103,6 +109,7 @@ const RiderApp = ({ session, route }) => {
   } else if (current && (orderId || next.length === 0)) {
     screen = (
       <DeliveryScreen
+        key={current.id}
         order={current}
         riderName={rider.name}
         busy={busy}
@@ -111,6 +118,12 @@ const RiderApp = ({ session, route }) => {
         onDelivered={() =>
           act(
             () => markDelivered(rider.id, current.id),
+            () => navigate("/driver", { replace: true }),
+          )
+        }
+        onFailed={(reason) =>
+          act(
+            () => markDeliveryFailed(current.id, reason),
             () => navigate("/driver", { replace: true }),
           )
         }

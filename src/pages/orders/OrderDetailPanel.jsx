@@ -55,7 +55,7 @@ const MoneyRow = ({ label, amount }) => (
   </div>
 );
 
-const OrderDetailPanel = ({ order, rider, disabled, onClose, onStep, onCancel }) => {
+const OrderDetailPanel = ({ order, rider, role, disabled, onClose, onStep, onCancel }) => {
   const step = order ? nextStep(order) : null;
   const delivery = order && isDelivery(order);
 
@@ -101,7 +101,7 @@ const OrderDetailPanel = ({ order, rider, disabled, onClose, onStep, onCancel })
                 {step.label}
               </button>
             )}
-            {cancellable(order) && (
+            {cancellable(order, role) && (
               <button
                 type="button"
                 disabled={disabled}

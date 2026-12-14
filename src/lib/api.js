@@ -30,7 +30,9 @@ import { buildSalesReport, exportRows, parseDay, periodFor } from "./salesReport
 // The API has nothing yet for: the team list, customers, driver locations
 // and drivers' online status, sales over a range of days, and dish options
 // (proteins and extras). Those keep the sample data below, marked
-// "Stand-in", until it does.
+// "Stand-in", until it does. Some things live only on this device until
+// then: the driver's online switch, their "delivered today" count, pending
+// invites, and the reasons staff give for cancelling.
 //
 // Anything that changes data tells subscribers, so every open page (and the
 // sidebar counts) updates; useRequest does this for you.
@@ -279,14 +281,20 @@ const finishedFromBoard = (raw) => {
 };
 
 let boardRequest = null;
+// Counts moves made on this device. A poll that was already on its way when
+// a move landed can carry the order's old status, so its answer is dropped
+// (the version stays, and the next poll fetches the board again).
+let movesMade = 0;
 
 /** Fetches the board (304 keeps the copy we have). Resolves with the orders. */
 const loadBoard = () => {
   if (boardRequest) return boardRequest;
   const query = board.version != null ? `?since=${board.version}` : "";
+  const movesAtStart = movesMade;
   boardRequest = apiRequest(`/kitchen/orders${query}`)
     .then((answer) => {
-      if (answer !== NOT_MODIFIED) {
+      const stale = board.loaded && movesMade !== movesAtStart;
+      if (answer !== NOT_MODIFIED && !stale) {
         const next = new Map(answer.orders.map((raw) => [raw.code, raw]));
         if (board.loaded) {
           board.raw.forEach((raw, code) => {
@@ -385,6 +393,7 @@ const move = async (id, action, body) => {
     method: "POST",
     ...(body ? { body } : {}),
   });
+  movesMade += 1;
   seen.add(raw.code);
   if (IN_PROGRESS.has(raw.status)) {
     board.raw.set(raw.code, raw);
@@ -426,7 +435,7 @@ export const markOrderReady = async (id) => {
 // "Kitchen closing", "Customer asked"). The customer gets a fixed message,
 // never the reason. Which move depends on where the order is: one not yet
 // accepted is rejected; one cooking or ready is cancelled; one on the way
-// is a failed delivery.
+// is a failed delivery, which only admins (and the driver, below) may do.
 export const cancelOrder = (id, reason) => {
   const status = statusOf(id);
   const action =
@@ -461,6 +470,13 @@ export const markOrderSeen = async (id) => {
 // the real call number when the walk-in is paid.
 export const nextTicketNumber = () => null;
 
+// Errors that leave the order waiting for its payment carry `pendingOrder`
+// ({ code, total, raw }). The till keeps it and charges that same order on
+// the next try, so a retry never makes a second order; closing the payment
+// dialog cancels it (cancelCounterOrder).
+const withPending = (error, order) =>
+  Object.assign(error, { pendingOrder: { code: order.code, total: nairaFromKobo(order.totalKobo), raw: order } });
+
 export class NotEnoughCashError extends Error {
   constructor(short) {
     super(`Cash received is ₦${short.toLocaleString("en-NG")} short of the total`);
@@ -468,49 +484,55 @@ export class NotEnoughCashError extends Error {
   }
 }
 
-const CHANNELS = { cash: "cash", transfer: "bank_transfer", pos: "card" };
-
-// Places a walk-in order from the till, takes the payment and sends it to
-// the kitchen, in three calls:
-//   1. POST /counter/orders: the order, priced by the server (awaiting payment)
-//   2. POST /counter/orders/{code}/confirm-payment: the money staff took
-//   3. POST /kitchen/orders/{code}/accept: into the kitchen
-// If the payment can't be recorded, the order is cancelled so it doesn't
-// sit unpaid in the counter's list; the error says why.
-//
-//   items    [{ menuItemId, qty, name, options, price }]  price = line total
-//   payment  { method: "cash" | "transfer" | "pos", received? }
-export const createWalkInOrder = async ({ customer, items, note, payment }) => {
-  const name = customer.name?.trim();
-  const phone = customer.phone?.trim();
-  const order = await apiRequest("/counter/orders", {
-    method: "POST",
-    headers: { "Idempotency-Key": newIdempotencyKey() },
-    body: {
-      items: items.map((item) => ({ menuItemId: item.menuItemId, quantity: item.qty })),
-      ...(name ? { customerName: name } : {}),
-      ...(phone ? { phone } : {}),
-      ...(note?.trim() ? { kitchenNote: note.trim().slice(0, 300) } : {}),
-    },
-  }).catch((error) => {
-    throw asValidation(error, { phone: "phone", customerName: "name" });
-  });
-
-  const total = nairaFromKobo(order.totalKobo);
-  const cancelUnpaid = (reason) =>
-    apiRequest(`/counter/orders/${encodeURIComponent(order.code)}/cancel`, {
-      method: "POST",
-      body: { reason },
-    }).catch(() => {});
-
-  const isCash = payment.method === "cash";
-  if (isCash && !((payment.received ?? 0) >= total)) {
-    await cancelUnpaid("Not enough cash");
-    throw new NotEnoughCashError(total - (payment.received ?? 0));
+// The server priced the order differently from the till (packs follow each
+// dish's needsPack, and the pack fee may have changed). Nothing was charged
+// yet: staff charge the server's total.
+export class TotalChangedError extends Error {
+  constructor(tillTotal, total) {
+    super(
+      `The total is ₦${total.toLocaleString("en-NG")}, not ₦${tillTotal.toLocaleString("en-NG")}. Charge ₦${total.toLocaleString("en-NG")}.`,
+    );
+    this.name = "TotalChangedError";
   }
+}
 
+// Saving the payment failed and we couldn't find out whether the server
+// recorded it (no signal, say). The order is left alone: staff check Live
+// orders before taking the money again.
+export class PaymentUnclearError extends Error {
+  constructor(code) {
+    super(`We couldn't tell if the payment for #${code} was saved. Check Live orders before you charge again.`);
+    this.name = "PaymentUnclearError";
+  }
+}
+
+// The order was cancelled or expired before it was paid.
+export class OrderGoneError extends Error {
+  constructor(code) {
+    super(`#${code} was cancelled before it was paid. Charge the ticket again.`);
+    this.name = "OrderGoneError";
+  }
+}
+
+const CHANNELS = { cash: "cash", transfer: "bank_transfer", pos: "card" };
+const PAID = new Set([...IN_PROGRESS, "completed"]);
+
+/** Cancels a walk-in that's still waiting for its payment. Never throws. */
+export const cancelCounterOrder = (code, reason = "Not paid") =>
+  apiRequest(`/counter/orders/${encodeURIComponent(code)}/cancel`, {
+    method: "POST",
+    body: { reason },
+  }).catch(() => {});
+
+// Records the payment. When the answer is lost or refused for a reason
+// other than short cash, the order is looked up (GET /counter/orders/{code})
+// before anything else happens: paid means carry on (a retry of a payment
+// that was saved answers ORDER_NOT_PAYABLE), still awaiting payment means
+// it can be charged again, and no answer means we can't tell.
+const confirmPayment = async (order, payment) => {
+  const isCash = payment.method === "cash";
   try {
-    await apiRequest(`/counter/orders/${encodeURIComponent(order.code)}/confirm-payment`, {
+    return await apiRequest(`/counter/orders/${encodeURIComponent(order.code)}/confirm-payment`, {
       method: "POST",
       body: {
         channel: CHANNELS[payment.method],
@@ -518,12 +540,62 @@ export const createWalkInOrder = async ({ customer, items, note, payment }) => {
       },
     });
   } catch (error) {
-    await cancelUnpaid("Payment not recorded");
     if (error instanceof ApiError && error.code === "AMOUNT_BELOW_TOTAL") {
-      throw new NotEnoughCashError(total - (payment.received ?? 0));
+      throw withPending(new NotEnoughCashError(nairaFromKobo(order.totalKobo) - (payment.received ?? 0)), order);
     }
-    throw error;
+    let current;
+    try {
+      current = await apiRequest(`/counter/orders/${encodeURIComponent(order.code)}`);
+    } catch {
+      throw new PaymentUnclearError(order.code);
+    }
+    if (PAID.has(current.status)) return current;
+    if (current.status === "awaiting_payment") throw withPending(error, current);
+    throw new OrderGoneError(order.code);
   }
+};
+
+// Places a walk-in order from the till, takes the payment and sends it to
+// the kitchen, in three calls:
+//   1. POST /counter/orders: the order, priced by the server (awaiting payment)
+//   2. POST /counter/orders/{code}/confirm-payment: the money staff took
+//   3. POST /kitchen/orders/{code}/accept: into the kitchen
+// Step 2 only runs once the server's total matches what staff are charging
+// (`expectedTotal`, naira); otherwise TotalChangedError hands back the
+// order with the server's total. Pass that back as `pending` to charge it.
+//
+//   items    [{ menuItemId, qty, name, options, price }]  price = line total
+//   payment  { method: "cash" | "transfer" | "pos", received? }
+export const createWalkInOrder = async ({ customer, items, note, payment, expectedTotal, pending }) => {
+  let order = pending?.raw;
+  if (!order) {
+    const name = customer.name?.trim();
+    const phone = customer.phone?.trim();
+    order = await apiRequest("/counter/orders", {
+      method: "POST",
+      headers: { "Idempotency-Key": newIdempotencyKey() },
+      body: {
+        items: items.map((item) => ({ menuItemId: item.menuItemId, quantity: item.qty })),
+        ...(name ? { customerName: name } : {}),
+        ...(phone ? { phone } : {}),
+        ...(note?.trim() ? { kitchenNote: note.trim().slice(0, 300) } : {}),
+      },
+    }).catch((error) => {
+      throw asValidation(error, { phone: "phone", customerName: "name" });
+    });
+  }
+
+  const total = nairaFromKobo(order.totalKobo);
+  if (expectedTotal !== total) {
+    throw withPending(new TotalChangedError(expectedTotal, total), order);
+  }
+
+  const isCash = payment.method === "cash";
+  if (isCash && !((payment.received ?? 0) >= total)) {
+    throw withPending(new NotEnoughCashError(total - (payment.received ?? 0)), order);
+  }
+
+  const paid = await confirmPayment(order, payment);
 
   counterMoney.set(order.code, {
     subtotal: nairaFromKobo(order.subtotalKobo),
@@ -534,8 +606,8 @@ export const createWalkInOrder = async ({ customer, items, note, payment }) => {
     change: isCash ? payment.received - total : null,
   });
 
-  // Paid: into the kitchen. If this step fails the order is still paid and
-  // waits on Live orders for "Send to kitchen".
+  // Paid: into the kitchen. If this step fails (or it was already accepted)
+  // the order is still paid and shows on Live orders.
   let placed;
   try {
     placed = await move(order.code, "accept");
@@ -544,13 +616,17 @@ export const createWalkInOrder = async ({ customer, items, note, payment }) => {
     placed = boardOrders().find((entry) => entry.id === order.code) ?? null;
   }
   changed();
+  // The call number is handed out when the payment is confirmed: the
+  // create answer has none.
+  const callNumber = paid?.callNumber ?? placed?.callNumber ?? null;
   return copy({
     ...(placed ?? {}),
     id: order.code,
     code: `#${order.code}`,
     walkIn: true,
     type: "pickup",
-    ticketNumber: order.callNumber != null ? pad3(order.callNumber) : order.code.slice(-3),
+    callNumber,
+    ticketNumber: callNumber != null ? pad3(callNumber) : order.code.slice(-3),
     customer: { name: order.customerName || "Walk-in", phone: order.phone ?? "" },
     items: order.items.map((item, index) => ({
       id: `${order.code}-${index}`,
@@ -569,9 +645,14 @@ export const createWalkInOrder = async ({ customer, items, note, payment }) => {
 export const fetchUnpaidCounterOrders = async () =>
   (await apiRequest("/counter/orders")).orders ?? [];
 
+// Today in Lagos as YYYY-MM-DD. /counter/totals and /admin/reports/daily
+// need `date` (422 without it); the kitchen's day is Lagos time.
+const lagosToday = () =>
+  new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Lagos" }).format(new Date());
+
 /** Counter money confirmed on a Lagos day (YYYY-MM-DD, today if left out). */
-export const fetchCounterTotals = async (date) => {
-  const totals = await apiRequest(`/counter/totals${date ? `?date=${date}` : ""}`);
+export const fetchCounterTotals = async (date = lagosToday()) => {
+  const totals = await apiRequest(`/counter/totals?date=${encodeURIComponent(date)}`);
   return {
     date: totals.date,
     count: totals.count,
@@ -701,14 +782,17 @@ export const saveDish = async (dish) => {
     ...(dish.needsPack !== undefined ? { needsPack: dish.needsPack } : {}),
   };
   try {
-    const saved = dish.id
+    // Both answer { item }.
+    const { item } = dish.id
       ? await apiRequest(`/admin/menu-items/${encodeURIComponent(dish.id)}`, { method: "PATCH", body })
       : await apiRequest("/admin/menu-items", { method: "POST", body });
     changed();
-    return toDish(saved, { id: categoryId, name: dish.category });
+    return toDish(item, { id: categoryId, name: dish.category });
   } catch (error) {
+    // CONFLICT is a name already on the menu, or a category that has been
+    // archived since the menu loaded; the API's message says which.
     if (error instanceof ApiError && error.code === "CONFLICT") {
-      throw new ValidationError("name", "A dish with this name is already on the menu.");
+      throw new ValidationError(error.field === "categoryId" ? "category" : "name", error.message);
     }
     throw asValidation(error, { priceKobo: "price", categoryId: "category" });
   }
@@ -717,8 +801,8 @@ export const saveDish = async (dish) => {
 // ── Today's money ───────────────────────────────────────────────────────
 
 /** Admin: the owner's totals for one Lagos day (YYYY-MM-DD, today if left out). */
-export const fetchDailyReport = async (date) => {
-  const report = await apiRequest(`/admin/reports/daily${date ? `?date=${date}` : ""}`);
+export const fetchDailyReport = async (date = lagosToday()) => {
+  const report = await apiRequest(`/admin/reports/daily?date=${encodeURIComponent(date)}`);
   return {
     date: report.date,
     orders: report.orders,
@@ -984,6 +1068,18 @@ export const setRiderOnline = async (riderId, online) => {
   changed();
   return { id: riderId, online };
 };
+
+// Reasons a driver can give for "Couldn't deliver". Staff see the reason;
+// the customer gets the API's fixed message.
+export const DELIVERY_FAILED_REASONS = [
+  "Customer not answering",
+  "Wrong or unclear address",
+  "Customer refused the order",
+  "Bike or road problem",
+];
+
+/** The driver couldn't deliver an order they're carrying (delivery-failed). */
+export const markDeliveryFailed = (orderId, reason) => move(orderId, "delivery-failed", { reason });
 
 /** Counts a delivery this driver finished on this device. */
 export const markDelivered = async (driverId, orderId) => {

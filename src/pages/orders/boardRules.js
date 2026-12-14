@@ -84,8 +84,12 @@ export const stepDoneMessage = (order, status) => {
   return `${order.code} updated`;
 };
 
-export const cancellable = (order) =>
-  !["Completed", "Cancelled"].includes(order.status);
+// Cancelling an order on the way is a failed delivery (delivery-failed),
+// which only admins and drivers may record; attendants get a 403, so they
+// don't see the button. The driver says why in the driver app.
+export const cancellable = (order, role) =>
+  !["Completed", "Cancelled"].includes(order.status) &&
+  !(order.status === "On the way" && role !== "admin");
 
 export const matchesSearch = (order, query) => {
   const q = query.trim().toLowerCase().replace(/^#/, "");

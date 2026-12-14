@@ -130,7 +130,6 @@ const StoreSettings = () => {
   const settings = useRequest(fetchStoreSettings);
   const uid = useId();
   const [form, setForm] = useState(null);
-  const [loadedFrom, setLoadedFrom] = useState(null);
   const [tried, setTried] = useState(false);
   const [saving, setSaving] = useState(false);
   const [pausing, setPausing] = useState(false);
@@ -138,11 +137,12 @@ const StoreSettings = () => {
   const clearToast = useCallback(() => setToast(null), []);
   const say = (message, tone = "success") => setToast({ id: Date.now(), message, tone });
 
-  // A fresh copy from the server resets the form (after a save, say).
-  if (settings.data && settings.data !== loadedFrom) {
-    setLoadedFrom(settings.data);
+  // The form is filled once, from the first copy, and again only from what
+  // this page's own save answers. The settings are fetched again whenever
+  // the board changes (every few seconds in service), and refilling then
+  // would wipe what the admin is typing.
+  if (settings.data && !form) {
     setForm(toForm(settings.data));
-    setTried(false);
   }
 
   if (!settings.data && (settings.status === "offline" || settings.status === "error")) {
@@ -204,7 +204,7 @@ const StoreSettings = () => {
     if (invalid) return;
     setSaving(true);
     try {
-      await saveStoreSettings({
+      const saved = await saveStoreSettings({
         packFee: Number(form.packFee),
         deliveryFee: Number(form.deliveryFee),
         hours: Object.fromEntries(
@@ -214,6 +214,8 @@ const StoreSettings = () => {
           }),
         ),
       });
+      setForm(toForm(saved));
+      setTried(false);
       await settings.refresh();
       say("Store settings saved");
     } catch (error) {

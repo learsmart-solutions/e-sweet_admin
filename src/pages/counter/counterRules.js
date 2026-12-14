@@ -150,6 +150,10 @@ export const orderSummary = (items) => {
 // Quick amounts on the cash pad: exact, then the next ₦1,000, ₦5,000 and
 // ₦10,000 strictly above the total (₦11,900 → 12,000 · 15,000 · 20,000;
 // a round ₦10,000 → 11,000 · 15,000 · 20,000).
+// The API refuses cash more than this over the total (a typo, most likely:
+// ₦50,000 for ₦5,000), so the till catches it first.
+export const MAX_CASH_OVER = 10000;
+
 export const cashSuggestions = (total) => {
   const steps = [1000, 5000, 10000].map((step) => (Math.floor(total / step) + 1) * step);
   const unique = [...new Set(steps)];

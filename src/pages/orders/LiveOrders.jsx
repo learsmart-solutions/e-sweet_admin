@@ -512,6 +512,7 @@ const LiveOrders = ({ session, route }) => {
       <OrderDetailPanel
         order={openOrder}
         rider={riderList.find((r) => r.id === openOrder?.riderId)}
+        role={session.role}
         disabled={paused || isBusy(openOrder?.id)}
         onClose={() => setOpenId(null)}
         onStep={moveOn}

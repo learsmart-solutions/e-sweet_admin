@@ -12,6 +12,8 @@ const STAGING_API = 'https://e-sweet-api-staging.learnsmartng.workers.dev'
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '')
   const api = env.ESWEET_API || STAGING_API
+  // An Origin header is scheme, host and port only, never a path.
+  const apiOrigin = new URL(api).origin
 
   return {
     plugins: [react(), tailwindcss()],
@@ -25,7 +27,7 @@ export default defineConfig(({ mode }) => {
             // check). Through this proxy the browser's Origin is
             // localhost, so it's swapped for the API's. Only in dev.
             proxy.on('proxyReq', (request) => {
-              if (request.getHeader('origin')) request.setHeader('origin', api)
+              if (request.getHeader('origin')) request.setHeader('origin', apiOrigin)
             })
           },
         },

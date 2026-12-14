@@ -91,7 +91,11 @@ export const apiRequest = async (path, { method = "GET", body, headers = {}, sig
   throw error;
 };
 
-/** A new Idempotency-Key, reused when the same request is retried. */
+/**
+ * A new Idempotency-Key. Each call makes a fresh one; nothing retries with
+ * the same key. (A failed walk-in payment is retried on the same order, so
+ * a retry doesn't make a second one; see createWalkInOrder.)
+ */
 export const newIdempotencyKey = () => {
   if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
   const bytes = crypto.getRandomValues(new Uint8Array(16));
