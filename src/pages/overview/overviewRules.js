@@ -26,7 +26,9 @@ const isReady = (order) =>
 // The numbers across the top. Cancelled orders don't count as orders or sales.
 export const todaySummary = (orders, now = Date.now()) => {
   const today = orders.filter((order) => order.status !== "Cancelled" && isToday(order.placedAt, now));
-  const sales = today.reduce((sum, order) => sum + order.total, 0);
+  // Board orders have no prices (only walk-ins placed on this device do);
+  // admins get the day's real totals from the daily report instead.
+  const sales = today.reduce((sum, order) => sum + (order.total ?? 0), 0);
   return {
     orders: today.length,
     delivery: today.filter((order) => order.type === "delivery").length,
@@ -49,8 +51,9 @@ export const needsAttention = (orders) =>
         return [{ order, task: "Send to kitchen", since: order.placedAt, to: "/orders" }];
       }
       const readyAt = order.history.findLast((step) => step.status === order.status)?.at ?? order.placedAt;
+      // The API gives a delivery to whichever driver picks it up.
       if (order.status === "Ready for dispatch" && !order.riderId) {
-        return [{ order, task: "Assign a driver", since: readyAt, to: "/orders" }];
+        return [{ order, task: "Waiting for a driver", since: readyAt, to: "/orders" }];
       }
       if (order.status === "Ready for pickup") {
         return [{ order, task: "Waiting at the window", since: readyAt, to: "/counter/queue" }];

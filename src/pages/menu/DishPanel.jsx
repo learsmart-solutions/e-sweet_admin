@@ -4,7 +4,11 @@ import ConfirmDialog from "../../components/ui/ConfirmDialog";
 import Toast from "../../components/ui/Toast";
 import { buttonStyles } from "../../components/buttonStyles";
 import { MENU_CATEGORIES, ValidationError, saveDish, setDishStock } from "../../lib/api";
-import { OfflineError } from "../../lib/request";
+import { ApiError, OfflineError } from "../../lib/request";
+
+// The live menu has no proteins or extras yet, and photos are https links
+// (uploads come later). Flip this on when the API takes dish options.
+const OPTIONS_LIVE = false;
 import eyeOffIcon from "../../assets/icons/eye-off.svg";
 import plusIcon from "../../assets/icons/plus.svg";
 import closeIcon from "../../assets/icons/close.svg";
@@ -313,7 +317,9 @@ const OptionsBox = ({ title, badge, addLabel, options, known, errors, idFor, onC
 const saveErrorMessage = (error) =>
   error instanceof OfflineError
     ? "Couldn't save. Check your connection and try again."
-    : "Couldn't save. Try again.";
+    : error instanceof ApiError && error.status < 500
+      ? `Couldn't save. ${error.message}`
+      : "Couldn't save. Try again.";
 
 const DishPanel = ({ dish, known, onClose, onDone, onStockChanged }) => {
   const adding = !dish;
@@ -350,6 +356,11 @@ const DishPanel = ({ dish, known, onClose, onDone, onStockChanged }) => {
   };
 
   const pickPhoto = (file) => {
+    // The API takes a link to the photo, not the file itself (yet).
+    if (!OPTIONS_LIVE) {
+      setPhotoError("Photo uploads aren't ready yet. Paste a link to the photo below.");
+      return;
+    }
     if (!file.type.startsWith("image/")) {
       setPhotoError("Choose a photo (JPG, PNG or WebP).");
       return;
@@ -475,7 +486,7 @@ const DishPanel = ({ dish, known, onClose, onDone, onStockChanged }) => {
         <form id={idFor("form")} noValidate onSubmit={save} className="flex flex-col gap-4">
           <div className="flex gap-3.5">
             <PhotoPicker
-              image={form.image}
+              image={/^(https|blob):/.test(form.image ?? "") ? form.image : null}
               name={form.name}
               onPick={pickPhoto}
               error={photoError}
@@ -573,6 +584,34 @@ const DishPanel = ({ dish, known, onClose, onDone, onStockChanged }) => {
             </div>
           </div>
 
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor={idFor("image")} className="text-sm font-bold">
+              Photo link
+            </label>
+            <input
+              id={idFor("image")}
+              type="url"
+              inputMode="url"
+              placeholder="https://…"
+              value={form.image?.startsWith("blob:") ? "" : (form.image ?? "")}
+              onChange={(event) => {
+                setPhotoError(null);
+                update("image", event.target.value.trim() || null);
+              }}
+              aria-invalid={Boolean(errors.image)}
+              aria-describedby={describe("image") ?? idFor("image-hint")}
+              className={`${inputClass(Boolean(errors.image))} h-12`}
+            />
+            <FieldError id={`${idFor("image")}-error`}>{errors.image}</FieldError>
+            {!errors.image && (
+              <p id={idFor("image-hint")} className="text-xs text-muted">
+                An https link to the photo. Leave it empty for no photo.
+              </p>
+            )}
+          </div>
+
+          {OPTIONS_LIVE && (
+            <>
           <OptionsBox
             title="Protein"
             badge={{ text: "Optional · customer picks at least 1", required: false }}
@@ -598,6 +637,8 @@ const DishPanel = ({ dish, known, onClose, onDone, onStockChanged }) => {
             <InfoIcon />
             Matches the customer&apos;s Customise sheet: what you set here is what they see.
           </p>
+            </>
+          )}
         </form>
       </SidePanel>
 

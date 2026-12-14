@@ -20,8 +20,8 @@ import {
 } from "./menuRules";
 
 // Figma "Admin · Menu and stock" (449:12372) and the chef's version
-// (735:19656). Everyone who opens Menu can switch dishes, proteins and
-// extras to sold out; Admins can also add and edit dishes.
+// (735:19656). Admins switch dishes to sold out (until Lagos midnight) and
+// add and edit dishes; everyone else sees the menu read-only.
 
 const changeFailed = (error, what) =>
   error instanceof OfflineError
@@ -291,7 +291,7 @@ const MenuPage = ({ session }) => {
             <DishRow
               dish={dish}
               busy={dishStockState.busy.has(dish.id)}
-              onStockChange={(inStock) => changeDishStock(dish, inStock)}
+              onStockChange={canEdit ? (inStock) => changeDishStock(dish, inStock) : undefined}
               onMore={canEdit ? () => setEditing({ dish }) : undefined}
               moreLabel={`Edit ${dish.name}`}
             />
@@ -339,7 +339,9 @@ const MenuPage = ({ session }) => {
         </div>
 
         <div className="grid items-start gap-4 md:max-[1399px]:grid-cols-2">
-          {dishes ? (
+          {/* The live menu has no proteins or extras yet: the card shows
+              only once some dish has them. */}
+          {dishes && optionList.length === 0 ? null : dishes ? (
             <OptionsCard
               options={options}
               overrides={optionStockState.overrides}

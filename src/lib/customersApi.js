@@ -1,5 +1,5 @@
 import { simulateRequest } from "./request";
-import { fetchCustomer, fetchCustomers, fetchOrders } from "./api";
+import { fetchCustomer, fetchCustomers, fetchSampleOrders as fetchOrders } from "./api";
 import { CUSTOMER_PROFILES } from "../data/customerProfiles";
 import { AUTOMATIONS } from "../data/automations";
 import { lagosDate, validateAutomation } from "../pages/customers/customerRules";

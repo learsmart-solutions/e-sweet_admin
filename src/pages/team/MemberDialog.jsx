@@ -2,7 +2,8 @@ import React, { useId, useRef, useState } from "react";
 import useModal from "../../hooks/useModal";
 import { buttonStyles } from "../../components/buttonStyles";
 import closeIcon from "../../assets/icons/close.svg";
-import { ROLE_INFO, ROLE_ORDER, phoneProblem, roleChangeNote, tidyPhone } from "./teamRules";
+import { emailError } from "../../lib/auth";
+import { ROLE_INFO, ROLE_ORDER, roleChangeNote } from "./teamRules";
 
 // Figma "Team & roles · Invite team member" (453:13898) and "· Edit member"
 // (453:14032). One box for both: `member` is null when inviting.
@@ -25,28 +26,29 @@ const MemberDialog = ({ member, lockRole, lockReason, canRemove, busy, error, on
   const editing = Boolean(member);
   const titleId = useId();
   const nameId = useId();
-  const phoneId = useId();
+  const emailId = useId();
   const nameRef = useRef(null);
   const boxRef = useModal(true, busy ? () => {} : onClose, nameRef);
 
   const [name, setName] = useState(member?.name ?? "");
-  const [phone, setPhone] = useState(member?.phone ?? "");
+  const [email, setEmail] = useState(member?.email ?? "");
   const [role, setRole] = useState(member?.role ?? "attendant");
   const [tried, setTried] = useState(false);
 
   const nameError = !name.trim() ? "Enter their full name" : null;
-  const phoneError = phoneProblem(phone);
+  // Staff log in with this email. Sample members may not have one yet.
+  const emailProblem = !editing || email.trim() ? emailError(email) : null;
   const showErrors = tried;
   const note = editing ? roleChangeNote(name || member.name, member.role, role) : null;
 
   const submit = (event) => {
     event.preventDefault();
     setTried(true);
-    if (nameError || phoneError) {
-      (nameError ? nameRef.current : boxRef.current?.querySelector(`#${CSS.escape(phoneId)}`))?.focus();
+    if (nameError || emailProblem) {
+      (nameError ? nameRef.current : boxRef.current?.querySelector(`#${CSS.escape(emailId)}`))?.focus();
       return;
     }
-    onSave({ name: name.trim(), phone: tidyPhone(phone), role });
+    onSave({ name: name.trim(), email: email.trim(), role });
   };
 
   const first = (member?.name ?? "").split(/\s+/)[0];
@@ -86,7 +88,7 @@ const MemberDialog = ({ member, lockRole, lockReason, canRemove, busy, error, on
 
         {!editing && (
           <p className="text-sm leading-5 text-muted">
-            They get an SMS with a link to set their password. The invite expires in 48 hours.
+            You’ll get a link to send them (WhatsApp works). It lets them set their password and expires in 48 hours.
           </p>
         )}
 
@@ -109,28 +111,31 @@ const MemberDialog = ({ member, lockRole, lockReason, canRemove, busy, error, on
           )}
         </label>
 
-        <label htmlFor={phoneId} className="flex flex-col gap-1.5">
-          <span className="text-sm font-bold">Phone number</span>
+        <label htmlFor={emailId} className="flex flex-col gap-1.5">
+          <span className="text-sm font-bold">Email address</span>
           <input
-            id={phoneId}
-            type="tel"
-            inputMode="tel"
-            value={phone}
-            onChange={(event) => setPhone(event.target.value)}
+            id={emailId}
+            type="email"
+            inputMode="email"
+            autoCapitalize="off"
+            spellCheck="false"
+            value={email}
+            onChange={(event) => setEmail(event.target.value)}
             autoComplete="off"
-            aria-invalid={showErrors && Boolean(phoneError)}
-            aria-describedby={`${phoneId}-hint`}
-            className={fieldClass(showErrors && phoneError)}
+            aria-invalid={showErrors && Boolean(emailProblem)}
+            aria-describedby={`${emailId}-hint`}
+            className={fieldClass(showErrors && emailProblem)}
           />
-          <span id={`${phoneId}-hint`} className={`text-xs ${showErrors && phoneError ? "font-semibold text-tomato" : "text-muted"}`}>
-            {showErrors && phoneError ? phoneError : "Used to log in"}
+          <span id={`${emailId}-hint`} className={`text-xs ${showErrors && emailProblem ? "font-semibold text-tomato" : "text-muted"}`}>
+            {showErrors && emailProblem ? emailProblem : "Used to log in"}
           </span>
         </label>
 
         <fieldset disabled={lockRole} className="flex flex-col gap-2">
           <legend className="mb-2 text-sm font-bold">Role</legend>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-            {ROLE_ORDER.map((id) => {
+            {/* The API invites chefs, attendants and drivers, not admins. */}
+            {ROLE_ORDER.filter((id) => editing || id !== "admin").map((id) => {
               const info = ROLE_INFO[id];
               const selected = role === id;
               return (

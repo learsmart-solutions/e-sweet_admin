@@ -33,7 +33,8 @@ export const hasChoices = (dish) =>
 export const isAvailable = (option) => option.stock !== "sold-out";
 
 // The pack rule itself lives in lib/packs (shared with the sample data).
-const dishNeedsPack = (dish) => needsPack(dish.category);
+// The menu's own setting when it has one (admins' menu), else the rule.
+const dishNeedsPack = (dish) => dish.needsPack ?? needsPack(dish.category);
 
 let keyCount = 0;
 export const newKey = () => {
@@ -113,8 +114,8 @@ export const ticketItems = (lines, dishById) =>
       const dish = dishById[line.dishId];
       if (!dish) return null;
       return line.kind === "plate"
-        ? { qty: 1, name: dish.name, options: plateSummary(dish, line), price: platePrice(dish, line) }
-        : { qty: line.qty, name: dish.name, options: "", price: dish.price * line.qty };
+        ? { menuItemId: dish.id, qty: 1, name: dish.name, options: plateSummary(dish, line), price: platePrice(dish, line) }
+        : { menuItemId: dish.id, qty: line.qty, name: dish.name, options: "", price: dish.price * line.qty };
     })
     .filter(Boolean);
 
@@ -174,7 +175,11 @@ export const collectLine = (order) => {
   if (order.payment === "Pay on pickup") {
     return { due: true, text: `Collect ${formatNaira(order.total)} · cash` };
   }
-  if (order.walkIn) return { due: false, text: `Paid · ${paymentLabel(order.paymentMethod).toLowerCase()}` };
+  // How a walk-in was paid is only known on the till that took it.
+  if (order.walkIn && order.paymentMethod) {
+    return { due: false, text: `Paid · ${paymentLabel(order.paymentMethod).toLowerCase()}` };
+  }
+  if (order.walkIn) return { due: false, text: "Paid at the counter" };
   return { due: false, text: order.payment };
 };
 

@@ -45,6 +45,61 @@ const Field = ({ id, label, error, hint, action, children }) => (
 const describedBy = (id, error, hint) =>
   error ? `${id}-error` : hint ? `${id}-hint` : undefined;
 
+// A plain text field (a name, say), in the same box as the others.
+export const TextField = forwardRef(function TextField(
+  { label, value, onChange, error, hint, ...props },
+  ref,
+) {
+  const id = useId();
+  return (
+    <Field id={id} label={label} error={error} hint={hint}>
+      <div className={boxClass(Boolean(error))}>
+        <input
+          ref={ref}
+          id={id}
+          type="text"
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+          aria-invalid={Boolean(error)}
+          aria-describedby={describedBy(id, error, hint)}
+          className={inputClass}
+          {...props}
+        />
+      </div>
+    </Field>
+  );
+});
+
+// Staff log in with their email address (the one they were invited with).
+export const EmailField = forwardRef(function EmailField(
+  { label = "Email address", value, onChange, error, hint, ...props },
+  ref,
+) {
+  const id = useId();
+  return (
+    <Field id={id} label={label} error={error} hint={hint}>
+      <div className={boxClass(Boolean(error))}>
+        <input
+          ref={ref}
+          id={id}
+          type="email"
+          inputMode="email"
+          autoComplete="username"
+          autoCapitalize="off"
+          spellCheck="false"
+          placeholder="name@example.com"
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+          aria-invalid={Boolean(error)}
+          aria-describedby={describedBy(id, error, hint)}
+          className={inputClass}
+          {...props}
+        />
+      </div>
+    </Field>
+  );
+});
+
 // value: national digits ("8035550101"); onChange gets the same.
 export const PhoneField = forwardRef(function PhoneField(
   { label = "Phone number", value, onChange, error, hint, ...props },

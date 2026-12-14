@@ -8,13 +8,15 @@ import useRequest from "../../hooks/useRequest";
 import {
   PhoneInUseError,
   TeamRuleError,
+  ValidationError,
   fetchPeople,
   inviteTeamMember,
   removeTeamMember,
   resendInvite,
   updateTeamMember,
 } from "../../lib/api";
-import { OfflineError } from "../../lib/request";
+import { ApiError, OfflineError } from "../../lib/request";
+import { inviteLink } from "../../lib/auth";
 import wifiOffIcon from "../../assets/icons/wifi-off.svg";
 import MemberDialog from "./MemberDialog";
 import { PERMISSIONS, ROLE_INFO, ROLE_ORDER, roleLabel } from "./teamRules";
@@ -50,7 +52,8 @@ const PermissionCell = ({ value }) => {
 
 const errorMessage = (error) => {
   if (error instanceof OfflineError) return "No internet. Nothing was changed; try again when you're back online.";
-  if (error instanceof TeamRuleError) return error.message;
+  if (error instanceof TeamRuleError || error instanceof ValidationError) return error.message;
+  if (error instanceof ApiError && error.status < 500) return error.message;
   if (error instanceof PhoneInUseError) {
     // Names can end in a full stop ("Sade K."); don't add a second one.
     const sentence = error.message.endsWith(".") ? error.message : `${error.message}.`;
@@ -66,6 +69,8 @@ const TeamRoles = ({ session }) => {
   const [removing, setRemoving] = useState(null);
   const [busy, setBusy] = useState(false);
   const [dialogError, setDialogError] = useState(null);
+  // The link of the invite just made, to pass on: { name, link }.
+  const [invite, setInvite] = useState(null);
   const [toast, setToast] = useState(null);
   const toastCount = useRef(0);
 
@@ -99,7 +104,8 @@ const TeamRoles = ({ session }) => {
       (p) =>
         !q ||
         p.name.toLowerCase().includes(q) ||
-        (qDigits && p.phone.replace(/\D/g, "").includes(qDigits)),
+        (p.email ?? "").toLowerCase().includes(q) ||
+        (qDigits && (p.phone ?? "").replace(/\D/g, "").includes(qDigits)),
     )
     .sort((a, b) => ROLE_ORDER.indexOf(a.role) - ROLE_ORDER.indexOf(b.role) || a.name.localeCompare(b.name));
 
@@ -123,15 +129,26 @@ const TeamRoles = ({ session }) => {
     );
     if (!result) return;
     setDialog(null);
-    say(member ? `${result.name} saved` : `Invite sent to ${result.name} by SMS`);
+    if (member) say(`${result.name} saved`);
+    else setInvite({ name: result.person.name, link: inviteLink(result.token) });
   };
 
+  // A new link for the same email; the old one stops working.
   const resend = async (person) => {
     try {
-      await resendInvite(person.id);
-      say(`Invite sent again to ${person.name} by SMS`);
+      const result = await resendInvite(person.id);
+      setInvite({ name: result.person.name, link: inviteLink(result.token) });
     } catch (error) {
       say(errorMessage(error), "error");
+    }
+  };
+
+  const copyInvite = async () => {
+    try {
+      await navigator.clipboard.writeText(invite.link);
+      say("Invite link copied");
+    } catch {
+      say("Couldn't copy. Select the link and copy it yourself.", "error");
     }
   };
 
@@ -183,7 +200,7 @@ const TeamRoles = ({ session }) => {
             ? "Loading the team…"
             : `${list.length} people${invited ? ` · ${invited} invite${invited === 1 ? "" : "s"} waiting` : ""}`
         }
-        search={{ value: query, onChange: setQuery, placeholder: "Search name or phone", label: "Search the team" }}
+        search={{ value: query, onChange: setQuery, placeholder: "Search name or email", label: "Search the team" }}
         actions={
           <button type="button" onClick={() => { setDialogError(null); setDialog({ member: null }); }} className={buttonStyles.red}>
             + Invite team member
@@ -253,7 +270,7 @@ const TeamRoles = ({ session }) => {
             <tr className="text-[11px] font-bold tracking-[0.06em] text-muted uppercase">
               <th scope="col" className="px-4 py-2">Name</th>
               <th scope="col" className="px-4 py-2">Role</th>
-              <th scope="col" className="px-4 py-2">Phone</th>
+              <th scope="col" className="px-4 py-2">Email</th>
               <th scope="col" className="px-4 py-2">Status</th>
               <th scope="col" className="px-4 py-2"><span className="sr-only">Actions</span></th>
             </tr>
@@ -279,7 +296,7 @@ const TeamRoles = ({ session }) => {
                   {isYou(person) && <span className="font-normal text-muted"> (you)</span>}
                 </th>
                 <td className="px-4 py-4">{roleLabel(person.role)}</td>
-                <td className="px-4 py-4 tabular-nums">{person.phone}</td>
+                <td className="px-4 py-4 break-all">{person.email || <span className="text-muted">No email yet</span>}</td>
                 <td className={`px-4 py-4 font-bold ${person.status === "Active" ? "text-leaf" : "text-tomato"}`}>
                   {person.status}
                 </td>
@@ -336,6 +353,22 @@ const TeamRoles = ({ session }) => {
       >
         They'll be signed out straight away and can't log in again. Their past order actions stay
         in the history.
+      </ConfirmDialog>
+
+      <ConfirmDialog
+        open={Boolean(invite)}
+        title={`Send ${invite?.name ?? "them"} this link`}
+        confirmLabel="Copy link"
+        cancelLabel="Done"
+        note="Works once, for 48 hours. Inviting the same email again replaces it."
+        onConfirm={copyInvite}
+        onCancel={() => setInvite(null)}
+        extra={
+          <p className="rounded-xl bg-cream px-3.5 py-3 font-mono text-[13px] break-all select-all">{invite?.link}</p>
+        }
+      >
+        They open it, add their name and choose a password, then log in with their email. We don’t send it for you
+        yet, so share it on WhatsApp or by email.
       </ConfirmDialog>
 
       <Toast toast={toast} onDone={clearToast} />

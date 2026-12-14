@@ -1,8 +1,8 @@
 import React, { useState } from "react";
 import { navigate } from "../../lib/router";
 import { signOut } from "../../lib/session";
-import { OfflineError } from "../../lib/request";
-import { fetchRiderDay, setRiderOnline, updateOrderStatus } from "../../lib/api";
+import { ApiError, OfflineError } from "../../lib/request";
+import { fetchRiderDay, markDelivered, setRiderOnline, updateOrderStatus } from "../../lib/api";
 import useRequest from "../../hooks/useRequest";
 import Redirect from "../../components/Redirect";
 import RiderBar from "./RiderBar";
@@ -18,7 +18,9 @@ import { bigButton } from "./riderStyles";
 const errorText = (error) =>
   error instanceof OfflineError
     ? "No internet. Try again when you have signal."
-    : "That didn't save. Try again.";
+    : error instanceof ApiError
+      ? error.message
+      : "That didn't save. Try again.";
 
 const Frame = ({ dark = false, children }) => (
   <div className={`mx-auto flex min-h-svh w-full max-w-[430px] flex-col ${dark ? "bg-ink" : "bg-cream"}`}>
@@ -38,7 +40,7 @@ const Message = ({ title, children, action }) => (
 
 const RiderApp = ({ session, route }) => {
   const { status, data, reload, refresh } = useRequest(
-    () => fetchRiderDay(session.id),
+    () => fetchRiderDay(session),
     [session.id],
   );
   const [busy, setBusy] = useState(false);
@@ -108,7 +110,7 @@ const RiderApp = ({ session, route }) => {
         onPickedUp={() => act(() => updateOrderStatus(current.id, "On the way"))}
         onDelivered={() =>
           act(
-            () => updateOrderStatus(current.id, "Completed"),
+            () => markDelivered(rider.id, current.id),
             () => navigate("/driver", { replace: true }),
           )
         }

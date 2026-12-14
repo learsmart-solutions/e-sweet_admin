@@ -1,8 +1,7 @@
-import React, { Suspense, lazy, useEffect, useSyncExternalStore } from "react";
+import React, { Suspense, lazy } from "react";
 import { Link, useRoute } from "./lib/router";
-import { homeFor, homeNameFor, signOut, useSession } from "./lib/session";
-import { getVersion, subscribe } from "./lib/api";
-import { isSessionCurrent } from "./lib/auth";
+import { checkSession, homeFor, homeNameFor, useSessionState } from "./lib/session";
+import { INVITE_PATH } from "./lib/auth";
 import { canOpen, findSection } from "./sections";
 import AdminShell from "./components/shell/AdminShell";
 import EmptyState from "./components/EmptyState";
@@ -22,9 +21,35 @@ const RiderLogIn = lazy(() => import("./pages/rider/RiderLogIn"));
 // Pages for people who aren't signed in. Signed-in people are sent home.
 const PUBLIC_PAGES = {
   "/login": LogInPage,
-  "/activate": ActivatePage,
   "/forgot-password": ForgotPasswordPage,
 };
+
+// The invite link opens even when someone is signed in on this device (an
+// admin trying the link they just made, say).
+const INVITE_PAGES = new Set([INVITE_PATH, "/activate"]);
+
+// While the API says who is signed in, or when it can't be reached.
+const SessionWait = ({ status }) =>
+  status === "checking" ? (
+    <div className="grid min-h-svh place-items-center text-sm font-semibold text-muted" role="status">
+      Opening the dashboard…
+    </div>
+  ) : (
+    <div className="grid min-h-svh place-items-center p-5">
+      <EmptyState
+        title={status === "offline" ? "No internet connection" : "Couldn’t reach the kitchen system"}
+        action={
+          <button type="button" onClick={checkSession} className={buttonStyles.red}>
+            Try again
+          </button>
+        }
+      >
+        {status === "offline"
+          ? "Check your connection, then try again."
+          : "Something went wrong on our side. Try again in a moment."}
+      </EmptyState>
+    </div>
+  );
 
 const NotFound = ({ role }) => (
   <div className="grid min-h-[calc(100svh-48px)] place-items-center">
@@ -43,15 +68,12 @@ const NotFound = ({ role }) => (
 
 const App = () => {
   const route = useRoute();
-  const savedSession = useSession();
-  // Re-checked whenever the team list changes: someone removed or given
-  // another role on Team & roles is signed out and logs in again.
-  useSyncExternalStore(subscribe, getVersion);
-  const stale = Boolean(savedSession) && !isSessionCurrent(savedSession);
-  const session = stale ? null : savedSession;
-  useEffect(() => {
-    if (stale) signOut();
-  }, [stale]);
+  // The API's answer to "who is signed in". Any 401 later (the session
+  // ended, or the person was removed) clears it and lands on the log in.
+  const { status, session } = useSessionState();
+
+  if (INVITE_PAGES.has(route)) return <ActivatePage />;
+  if (status !== "ready") return <SessionWait status={status} />;
 
   const driverRoute = route === "/driver" || route.startsWith("/driver/");
 

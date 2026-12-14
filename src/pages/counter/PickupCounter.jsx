@@ -10,13 +10,14 @@ import useOnlineStatus from "../../hooks/useOnlineStatus";
 import {
   PACK_PRICE,
   NotEnoughCashError,
+  ValidationError,
   createWalkInOrder,
   fetchMenu,
   fetchOrders,
   nextTicketNumber,
   updateOrderStatus,
 } from "../../lib/api";
-import { OfflineError } from "../../lib/request";
+import { ApiError, OfflineError } from "../../lib/request";
 import { Link } from "../../lib/router";
 import bagIcon from "../../assets/icons/bag.svg";
 import wifiOffIcon from "../../assets/icons/wifi-off.svg";
@@ -186,7 +187,9 @@ const PickupCounter = ({ route }) => {
           ? "No internet. The order wasn't sent; try again when you're back online."
           : error instanceof NotEnoughCashError
             ? `${error.message}. The order wasn't sent.`
-            : "Something went wrong. The order wasn't sent; try again.",
+            : error instanceof ValidationError || (error instanceof ApiError && error.status < 500)
+              ? `${error.message} The order wasn't sent.`
+              : "Something went wrong. The order wasn't sent; try again.",
         "error",
       );
     } finally {
@@ -207,7 +210,9 @@ const PickupCounter = ({ route }) => {
       say(
         error instanceof OfflineError
           ? "No internet. Nothing was changed; try again when you're back online."
-          : "Something went wrong. Nothing was changed; try again.",
+          : error instanceof ApiError && error.status < 500
+            ? error.message
+            : "Something went wrong. Nothing was changed; try again.",
         "error",
       );
     } finally {
@@ -409,7 +414,7 @@ const PickupCounter = ({ route }) => {
           open
           method={method}
           total={totals.total}
-          ticketLabel={`Ticket #W-${nextTicketNumber()}${customer.name ? ` · ${customer.name}` : ""}`}
+          ticketLabel={`New ticket${customer.name ? ` · ${customer.name}` : ""}`}
           busy={busy}
           onClose={() => setPaying(false)}
           onComplete={charge}

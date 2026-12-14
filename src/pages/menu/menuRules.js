@@ -1,9 +1,9 @@
 // Plain rules for Menu and stock, kept apart from the screens so they're
 // easy to read and test.
 
-// Who can add dishes and change names, prices, descriptions, photos and
-// choices (README role table). Everyone who can open Menu can switch
-// dishes, proteins and extras to sold out.
+// Who can add dishes, change names, prices, descriptions and photos, and
+// switch dishes to sold out. The API only lets admins change the menu
+// (sold out included); everyone else who opens Menu sees it read-only.
 const MENU_EDITORS = ["admin"];
 export const canEditMenu = (role) => MENU_EDITORS.includes(role);
 
@@ -202,6 +202,10 @@ export const validateDish = (form) => {
   if (form.description.trim().length > MAX_DESCRIPTION) {
     errors.description = `Keep it under ${MAX_DESCRIPTION} characters.`;
   }
+  // The API takes a photo as an https link (uploads come later).
+  if (form.image && !form.image.startsWith("blob:") && !/^https:\/\/\S+$/.test(form.image)) {
+    errors.image = "Use a link that starts with https://.";
+  }
   const options = {};
   [...form.proteins, ...form.extras].forEach((option) => {
     const problem = priceError(option.price, { allowZero: true });
@@ -211,4 +215,4 @@ export const validateDish = (form) => {
   return errors;
 };
 
-export const FIELD_ORDER = ["name", "category", "price", "description", "options"];
+export const FIELD_ORDER = ["name", "category", "price", "description", "image", "options"];

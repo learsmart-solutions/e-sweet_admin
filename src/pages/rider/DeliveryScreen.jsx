@@ -92,10 +92,7 @@ const DeliveryScreen = ({ order, riderName, busy, onPickedUp, onDelivered, showB
       {order.note && <p className="text-sm text-muted">Note: {order.note}</p>}
 
       <div className="mt-auto flex flex-col gap-3 pt-4">
-        <p className="flex items-center justify-center gap-1.5 text-xs text-muted">
-          <span aria-hidden="true" className="size-2 rounded-full bg-leaf" />
-          Your location is shared with the kitchen while you deliver
-        </p>
+        {/* No "location shared" line: the API doesn't take drivers' locations yet. */}
         {onTheWay ? (
           <button
             type="button"

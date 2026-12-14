@@ -9,7 +9,8 @@ import moreIcon from "../../assets/icons/more.svg";
 // Stock. The switch flips "In stock" / "Sold out"; hidden dishes (off the
 // menu) show "Off menu" and a Hidden tag.
 //
-// Props: dish (from src/data/menu.js), onStockChange(inStock), onMore()
+// Props: dish (from lib/api.js), onStockChange(inStock) (leave it out for
+// roles that can't change stock: the switch shows but can't be used), onMore()
 // (leave it out to hide the ⋯ button, e.g. for roles that can't edit),
 // moreLabel (the ⋯ button's name), busy (switch off while saving).
 const STOCK_TEXT = {
@@ -29,7 +30,13 @@ const DishRow = ({ dish, onStockChange, onMore, moreLabel, busy = false }) => {
           dimmed ? "opacity-50" : ""
         }`}
       >
-        <img src={dish.image} alt="" width="44" height="44" className="size-11 object-cover" />
+        {dish.image ? (
+          <img src={dish.image} alt="" width="44" height="44" className="size-11 object-cover" />
+        ) : (
+          <span aria-hidden="true" className="font-display text-lg font-extrabold text-muted">
+            {dish.name.charAt(0)}
+          </span>
+        )}
       </span>
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <div className="flex min-w-0 items-center gap-1.5">
@@ -52,7 +59,7 @@ const DishRow = ({ dish, onStockChange, onMore, moreLabel, busy = false }) => {
         <Switch
           checked={dish.stock === "in-stock"}
           onChange={onStockChange}
-          disabled={dish.stock === "hidden" || busy}
+          disabled={dish.stock === "hidden" || busy || !onStockChange}
           label={`${dish.name} in stock`}
         />
         <span className={`text-[13px] font-bold ${stock.className}`}>{stock.label}</span>

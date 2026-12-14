@@ -110,9 +110,12 @@ const OrderCard = ({
           <p className="truncate text-[13px] font-bold">{order.customer.name}</p>
           <p className="truncate text-xs text-muted">{order.payment}</p>
         </div>
-        <p className="font-display text-[17px] font-extrabold">
-          {formatNaira(order.total)}
-        </p>
+        {/* Board orders carry no prices; walk-ins placed here do. */}
+        {order.total != null && (
+          <p className="font-display text-[17px] font-extrabold">
+            {formatNaira(order.total)}
+          </p>
+        )}
       </div>
 
       {actionLabel && (

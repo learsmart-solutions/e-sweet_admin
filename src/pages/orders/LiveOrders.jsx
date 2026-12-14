@@ -11,7 +11,6 @@ import useMediaQuery from "../../hooks/useMediaQuery";
 import useOnlineStatus from "../../hooks/useOnlineStatus";
 import useRiderLocations from "../../hooks/useRiderLocations";
 import {
-  assignRider,
   cancelOrder,
   fetchOrders,
   fetchRiders,
@@ -19,7 +18,7 @@ import {
   sendToKitchen,
   updateOrderStatus,
 } from "../../lib/api";
-import { OfflineError } from "../../lib/request";
+import { ApiError, OfflineError } from "../../lib/request";
 import { Link } from "../../lib/router";
 import { ROLES } from "../../lib/session";
 import { formatClock, formatDay, formatNaira } from "../../lib/format";
@@ -30,7 +29,6 @@ import navigationIcon from "../../assets/icons/navigation.svg";
 import volumeIcon from "../../assets/icons/volume.svg";
 import wifiOffIcon from "../../assets/icons/wifi-off.svg";
 import refreshIcon from "../../assets/icons/refresh.svg";
-import AssignRiderDialog from "./AssignRiderDialog";
 import DispatchPanel from "./DispatchPanel";
 import DispatchFullScreen from "./DispatchFullScreen";
 import KitchenWaiting from "./KitchenWaiting";
@@ -69,14 +67,18 @@ const roundButton =
 // refund. Walk-ins may have no phone, and money paid at the counter goes
 // back at the counter.
 const cancelText = (order) => {
-  const told = order.customer.phone
-    ? `${order.customer.name} will get a WhatsApp message that the order was cancelled.`
-    : `${order.customer.name} has no phone number, so tell them at the window.`;
+  // The customer sees a fixed "cancelled" message on their order, never
+  // the reason (that stays with the staff).
+  const told = order.walkIn
+    ? `Tell ${order.customer.name} at the window.`
+    : `${order.customer.name} will see that the order was cancelled.`;
   const refund =
     order.payment === "Paid online"
-      ? ` A refund of ${formatNaira(order.total)} is needed because it was paid online.`
+      ? order.total != null
+        ? ` A refund of ${formatNaira(order.total)} is needed because it was paid online.`
+        : " A refund is needed because it was paid online."
       : order.payment === "Paid at counter"
-        ? ` Give back ${formatNaira(order.total)} at the counter${
+        ? ` Give back ${order.total != null ? formatNaira(order.total) : "the money"} at the counter${
             { cash: " in cash", transfer: " by transfer", pos: " as a refund on the POS" }[order.paymentMethod] ?? ""
           }.`
         : "";
@@ -183,7 +185,6 @@ const LiveOrders = ({ session, route }) => {
   }, [searchOpen]);
   const [openId, setOpenId] = useState(null);
   const [cancelId, setCancelId] = useState(null);
-  const [assignId, setAssignId] = useState(null);
   const [reason, setReason] = useState(CANCEL_REASONS[0]);
   // Orders with a save in flight. A set, so one card finishing doesn't
   // re-enable another that is still saving.
@@ -244,7 +245,6 @@ const LiveOrders = ({ session, route }) => {
   const findOrder = (id) => allOrders.find((order) => order.id === id) ?? null;
   const openOrder = findOrder(openId);
   const cancelling = findOrder(cancelId);
-  const assigning = findOrder(assignId);
 
   const filterTest = FILTERS.find((f) => f.id === filter)?.test ?? (() => true);
   const visible = onBoard.filter((order) => filterTest(order) && matchesSearch(order, query));
@@ -267,7 +267,9 @@ const LiveOrders = ({ session, route }) => {
       say(
         error instanceof OfflineError
           ? "No internet. Nothing was changed; try again when you're back online."
-          : "Something went wrong. Nothing was changed; try again.",
+          : error instanceof ApiError && error.status < 500
+            ? error.message
+            : "Something went wrong. Nothing was changed; try again.",
         "error",
       );
       return false;
@@ -295,24 +297,12 @@ const LiveOrders = ({ session, route }) => {
     if (order.isNew) markOrderSeen(order.id).catch(() => {});
   };
 
-  // Only assigns: the order stays "Ready for dispatch" until the rider taps
-  // "Picked up" in the rider app, which moves it to "On the way". One
-  // request, so it can't half-finish.
-  const pickRider = async (rider) => {
-    const order = assigning;
-    const done = await run(order.id, () => assignRider(order.id, rider.id));
-    if (done) {
-      setAssignId(null);
-      say(`${rider.name} will take ${order.code}`);
-    }
-  };
-
   const confirmCancel = async () => {
     const order = cancelling;
     if (await run(order.id, () => cancelOrder(order.id, reason))) {
       setCancelId(null);
       setOpenId(null);
-      say(`${order.code} cancelled · customer notified`, "info");
+      say(`${order.code} cancelled`, "info");
     }
   };
 
@@ -473,14 +463,21 @@ const LiveOrders = ({ session, route }) => {
                     disabled={paused || isBusy(order.id)}
                     actionLabel={step?.label}
                     onAction={step ? () => moveOn(order, step) : undefined}
-                    onAssignRider={
-                      order.status === "Ready for dispatch" && !order.riderId
-                        ? () => setAssignId(order.id)
-                        : undefined
-                    }
                     onOpen={() => open(order)}
                   >
                     {inKitchen(order) && <KitchenWaiting />}
+                    {/* The API gives a delivery to whichever driver taps
+                        "Picked up" in the driver app. */}
+                    {order.status === "Ready for dispatch" && !rider && (
+                      <p className="rounded-full bg-sky/40 py-2.5 text-center text-sm font-bold">
+                        Waiting for a driver to pick it up
+                      </p>
+                    )}
+                    {order.status === "On the way" && !rider && (
+                      <p className="rounded-full bg-cream py-2.5 text-center text-sm font-bold">
+                        With the driver
+                      </p>
+                    )}
                     {order.status === "Ready for dispatch" && rider && (
                       <p className="flex items-center justify-center gap-2 rounded-full bg-sky/40 py-2.5 text-sm font-bold">
                         <span aria-hidden="true" className="grid size-6 place-items-center rounded-full bg-ink font-display text-xs font-extrabold text-cream-light">
@@ -532,7 +529,7 @@ const LiveOrders = ({ session, route }) => {
         onCancel={() => setCancelId(null)}
         extra={
           <fieldset>
-            <legend className="mb-2 text-[13px] font-bold">Reason (sent to customer)</legend>
+            <legend className="mb-2 text-[13px] font-bold">Reason (for the kitchen’s records)</legend>
             <div className="flex flex-wrap gap-2">
               {CANCEL_REASONS.map((option) => (
                 <button
@@ -553,14 +550,6 @@ const LiveOrders = ({ session, route }) => {
       >
         {cancelling && cancelText(cancelling)}
       </ConfirmDialog>
-
-      <AssignRiderDialog
-        order={assigning}
-        riders={riderList}
-        busy={isBusy(assigning?.id)}
-        onPick={pickRider}
-        onClose={() => setAssignId(null)}
-      />
 
       <Toast toast={toast} onDone={clearToast} />
     </div>
