@@ -1,36 +1,22 @@
 import React from "react";
-import { AuthError, sendCode } from "../../lib/auth";
-import SmsCodeFlow from "./SmsCodeFlow";
+import { Link } from "../../lib/router";
+import { buttonStyles } from "../../components/buttonStyles";
+import AuthLayout from "./AuthLayout";
+import { Notice } from "./fields";
 
-// Forgot password (/forgot-password): phone → 6-digit SMS code → new
-// password → signed in (4 Dec brief). Codes last 15 minutes. The answer is
-// the same whether or not the number has an account, so this page can't
-// be used to find out who works here. No Figma frames yet; it follows the
-// log in card.
-
-const COPY = {
-  title: "Reset your password",
-  phoneIntro: "Enter your phone number and we’ll text you a 6-digit code.",
-  phoneButton: "Send code →",
-  codeIntro: (phoneText) =>
-    `If ${phoneText} has an account, we’ve sent it a 6-digit code. It works for 15 minutes.`,
-  passwordIntro: "Choose a new password. You’ll use it the next time you log in.",
-  passwordButton: "Save and log in →",
-  footer: "Remembered it?",
-};
-
-// A code was sent less than 30 seconds ago: carry on with that one.
-const sendOrReuse = async (phone) => {
-  try {
-    return await sendCode(phone, "reset");
-  } catch (error) {
-    if (error instanceof AuthError && error.reason === "too-soon") return { resendAt: error.retryAt };
-    throw error;
-  }
-};
-
+// Forgot password (/forgot-password). The API has no staff password reset:
+// an admin sends a new invite to the same email (Team & roles), and its
+// link sets a new password.
 const ForgotPasswordPage = () => (
-  <SmsCodeFlow purpose="reset" copy={COPY} startWithPhone={sendOrReuse} />
+  <AuthLayout title="Forgot your password?" intro="">
+    <Notice tone="info" title="Ask the Admin for a new invite">
+      They’ll invite your email again on Team &amp; roles and send you the link. It lets you choose a new password
+      and lasts 48 hours.
+    </Notice>
+    <Link to="/login" className={`${buttonStyles.red} w-full`}>
+      Back to log in
+    </Link>
+  </AuthLayout>
 );
 
 export default ForgotPasswordPage;

@@ -55,7 +55,7 @@ const MoneyRow = ({ label, amount }) => (
   </div>
 );
 
-const OrderDetailPanel = ({ order, rider, disabled, onClose, onStep, onCancel }) => {
+const OrderDetailPanel = ({ order, rider, role, disabled, onClose, onStep, onCancel }) => {
   const step = order ? nextStep(order) : null;
   const delivery = order && isDelivery(order);
 
@@ -101,7 +101,7 @@ const OrderDetailPanel = ({ order, rider, disabled, onClose, onStep, onCancel })
                 {step.label}
               </button>
             )}
-            {cancellable(order) && (
+            {cancellable(order, role) && (
               <button
                 type="button"
                 disabled={disabled}
@@ -177,7 +177,7 @@ const OrderDetailPanel = ({ order, rider, disabled, onClose, onStep, onCancel })
                     <span className="text-[13px] text-muted">{item.options}</span>
                   )}
                 </span>
-                <span className="text-sm font-bold">{formatNaira(item.price)}</span>
+                {item.price != null && <span className="text-sm font-bold">{formatNaira(item.price)}</span>}
               </li>
             ))}
           </ul>
@@ -191,14 +191,26 @@ const OrderDetailPanel = ({ order, rider, disabled, onClose, onStep, onCancel })
 
           <PanelSection>
             <dl className="flex flex-col gap-1.5">
-              <MoneyRow label="Subtotal" amount={order.subtotal} />
-              <MoneyRow label="Packs" amount={order.packs} />
-              {delivery && <MoneyRow label="Delivery fee" amount={order.deliveryFee} />}
+              {order.subtotal != null && <MoneyRow label="Subtotal" amount={order.subtotal} />}
+              {order.packs != null && <MoneyRow label="Packs" amount={order.packs} />}
+              {delivery && order.deliveryFee != null && (
+                <MoneyRow label="Delivery fee" amount={order.deliveryFee} />
+              )}
+              {/* The kitchen board has no prices, so web orders show the
+                  pack count and how they were paid. */}
+              {order.subtotal == null && order.packCount != null && (
+                <div className="flex justify-between text-[13px] text-muted">
+                  <dt>Take-away packs</dt>
+                  <dd className="font-semibold text-ink">{order.packCount}</dd>
+                </div>
+              )}
               <div className="flex items-center justify-between text-[15px] font-bold">
-                <dt>Total · {order.payment}</dt>
-                <dd className="font-display text-lg font-extrabold">
-                  {formatNaira(order.total)}
-                </dd>
+                <dt>{order.total != null ? `Total · ${order.payment}` : order.payment}</dt>
+                {order.total != null && (
+                  <dd className="font-display text-lg font-extrabold">
+                    {formatNaira(order.total)}
+                  </dd>
+                )}
               </div>
             </dl>
           </PanelSection>

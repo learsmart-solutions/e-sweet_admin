@@ -6,6 +6,7 @@ import chartIcon from "./assets/icons/chart.svg";
 import usersIcon from "./assets/icons/users.svg";
 import shieldIcon from "./assets/icons/shield.svg";
 import flameIcon from "./assets/icons/flame.svg";
+import clockIcon from "./assets/icons/clock.svg";
 import { lazy } from "react";
 
 const ComponentKit = lazy(() => import("./pages/ComponentKit"));
@@ -16,6 +17,7 @@ const KitchenOrders = lazy(() => import("./pages/kitchen/KitchenOrders.jsx"));
 const MenuPage = lazy(() => import("./pages/menu/MenuPage"));
 const OverviewPage = lazy(() => import("./pages/overview/OverviewPage.jsx"));
 const SalesAnalytics = lazy(() => import("./pages/analytics/SalesAnalytics.jsx"));
+const StoreSettings = lazy(() => import("./pages/store/StoreSettings.jsx"));
 
 // The one list of dashboard sections. The sidebar, routing and permission
 // checks all read it, so a section is added here and nowhere else.
@@ -84,6 +86,17 @@ export const SECTIONS = [
     roles: ["admin", "attendant", "chef"],
     owner: "Heritage",
     page: MenuPage,
+  },
+  {
+    // Pause new orders, fees and opening hours (GET/PATCH /api/admin/store),
+    // plus today's counter money. No Figma frame yet.
+    id: "store",
+    path: "/store",
+    label: "Store settings",
+    icon: clockIcon,
+    roles: ["admin"],
+    owner: "Debby",
+    page: StoreSettings,
   },
   {
     id: "analytics",

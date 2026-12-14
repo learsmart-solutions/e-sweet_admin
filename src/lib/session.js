@@ -1,17 +1,17 @@
 import { useSyncExternalStore } from "react";
+import { ApiError, OfflineError, apiRequest, setSignedOutHandler } from "./request";
+import { resetStaffData } from "./api";
 
-// Who is signed in. Stand-in for the auth API: the session lives in
-// localStorage until Olamide's backend issues real sessions (httpOnly
-// cookies), at which point `useSession` reads the server's answer instead.
+// Who is signed in. The API keeps the staff session in an httpOnly cookie
+// (12 hours, or 1 hour idle), so the app asks GET /staff/me when it opens
+// and after signing in, and forgets the session on sign out or on any 401.
 //
-// session = { id, name, phone, role: "admin" | "attendant" | "chef" | "driver" }
-// For drivers, `id` is their rider id (riders in the data and API; the
-// driver app reads its deliveries with it).
+// session = { id, name, email, role: "admin" | "attendant" | "chef" | "driver" }
 //
-// Roles as settled on 4 Dec: attendants run the counter and live orders and
-// send each order to the kitchen; chefs see the kitchen and the menu and
-// mark orders ready; drivers only use the driver app. `homeName` is how
-// "Back to …" buttons name the role's home page.
+// Roles: attendants run the counter and live orders and send each order to
+// the kitchen; chefs see the kitchen and mark orders ready; drivers only
+// use the driver app. `homeName` is how "Back to …" buttons name the
+// role's home page.
 
 export const ROLES = {
   admin: { label: "Admin", home: "/orders", homeName: "live orders" },
@@ -20,85 +20,75 @@ export const ROLES = {
   driver: { label: "Driver", home: "/driver", homeName: "your deliveries" },
 };
 
-// One login for every role; each lands on its own home (Figma: Admin log in).
+// One login for every role; each lands on its own home.
 export const homeFor = (role) => ROLES[role]?.home ?? "/login";
 export const homeNameFor = (role) => ROLES[role]?.homeName ?? "the dashboard";
 
-const STORAGE_KEY = "esweet-admin-session";
-
-// When storage is blocked (some private windows) the session is kept in
-// memory instead, so it lasts until the page is closed.
-let storageOk = true;
-let memoryRaw = null;
-
-const readRaw = () => {
-  if (typeof window === "undefined") return null;
-  if (!storageOk) return memoryRaw;
-  try {
-    return window.localStorage.getItem(STORAGE_KEY);
-  } catch {
-    storageOk = false;
-    return memoryRaw;
-  }
-};
-
-const parse = (raw) => {
-  try {
-    const session = JSON.parse(raw);
-    return session && ROLES[session.role] ? session : null;
-  } catch {
-    return null;
-  }
-};
-
-// useSyncExternalStore needs the same object back until the session
-// changes, so the parsed value is cached against the raw string.
-let cachedRaw;
-let cachedSession = null;
-const getSnapshot = () => {
-  const raw = readRaw();
-  if (raw !== cachedRaw) {
-    cachedRaw = raw;
-    cachedSession = parse(raw);
-  }
-  return cachedSession;
-};
-
+// status: "checking" (asking /staff/me), "ready" (session is the answer,
+// null when signed out) or "offline" (couldn't ask: no internet, or the
+// API is down).
+let state = { status: "checking", session: null };
 const listeners = new Set();
-const emit = () => listeners.forEach((listener) => listener());
 
-const subscribe = (onChange) => {
-  listeners.add(onChange);
-  // Signing in or out in another tab updates this one too.
-  window.addEventListener("storage", onChange);
-  return () => {
-    listeners.delete(onChange);
-    window.removeEventListener("storage", onChange);
-  };
+const setState = (next) => {
+  state = next;
+  listeners.forEach((listener) => listener());
 };
 
-export const useSession = () =>
-  useSyncExternalStore(subscribe, getSnapshot, () => null);
+const subscribe = (listener) => {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+};
 
+const getSnapshot = () => state;
+
+const toSession = (staff) =>
+  staff && ROLES[staff.role]
+    ? { id: staff.id, name: staff.name, email: staff.email, role: staff.role }
+    : null;
+
+/** Asks the API who is signed in. Resolves with the session or null. */
+export const checkSession = async () => {
+  if (state.status !== "ready") setState({ status: "checking", session: state.session });
+  try {
+    const { staff } = await apiRequest("/staff/me");
+    setState({ status: "ready", session: toSession(staff) });
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 401) {
+      setState({ status: "ready", session: null });
+    } else {
+      setState({ status: error instanceof OfflineError ? "offline" : "error", session: null });
+    }
+  }
+  return state.session;
+};
+
+// Any 401 from the API means the session has ended: back to the log in.
+setSignedOutHandler(() => {
+  if (!state.session) return;
+  resetStaffData();
+  setState({ status: "ready", session: null });
+});
+
+if (typeof window !== "undefined") checkSession();
+
+/** { status, session } for App, which waits while the session is checked. */
+export const useSessionState = () => useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+
+/** The signed-in staff member, or null. */
+export const useSession = () => useSessionState().session;
+
+/** After a successful log in (lib/auth.js logIn). */
 export const signIn = (session) => {
-  const raw = JSON.stringify(session);
-  memoryRaw = raw;
-  try {
-    window.localStorage.setItem(STORAGE_KEY, raw);
-  } catch {
-    storageOk = false;
-  }
-  emit();
+  resetStaffData();
+  setState({ status: "ready", session });
 };
 
+/** Ends the session on the server too. The screen moves on straight away. */
 export const signOut = () => {
-  memoryRaw = null;
-  try {
-    window.localStorage.removeItem(STORAGE_KEY);
-  } catch {
-    storageOk = false;
-  }
-  emit();
+  resetStaffData();
+  setState({ status: "ready", session: null });
+  apiRequest("/staff/auth/sign-out", { method: "POST" }).catch(() => {});
 };
 
 // "Heritage A." → "H"

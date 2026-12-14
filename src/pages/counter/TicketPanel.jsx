@@ -114,13 +114,16 @@ const TicketPanel = ({
 
   return (
     <aside
-      aria-label={`Ticket W-${ticketNumber}`}
+      aria-label={ticketNumber ? `Ticket W-${ticketNumber}` : "New ticket"}
       className="flex min-h-0 flex-col gap-3 rounded-[24px] bg-cream-light p-4 xl:p-5"
     >
       <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1">
           <p className="text-[11px] font-bold tracking-[0.08em] text-tomato">WALK-IN · PICKUP</p>
-          <h2 className="font-display text-[22px] font-extrabold">Ticket #W-{ticketNumber}</h2>
+          {/* The API gives the walk-in its call number once it's paid. */}
+          <h2 className="font-display text-[22px] font-extrabold">
+            {ticketNumber ? `Ticket #W-${ticketNumber}` : "New ticket"}
+          </h2>
         </div>
         <button
           type="button"

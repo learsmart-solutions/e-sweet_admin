@@ -5,7 +5,7 @@ import { buttonStyles } from "../../components/buttonStyles";
 import StatusPill from "../../components/ui/StatusPill";
 import SummaryTile from "../../components/ui/SummaryTile";
 import useRequest from "../../hooks/useRequest";
-import { fetchMenu, fetchOrders, fetchRiders } from "../../lib/api";
+import { fetchDailyReport, fetchMenu, fetchOrders, fetchRiders } from "../../lib/api";
 import { formatDay, formatNaira, formatWaiting } from "../../lib/format";
 import { Link } from "../../lib/router";
 import wifiOffIcon from "../../assets/icons/wifi-off.svg";
@@ -204,6 +204,8 @@ const OverviewPage = ({ session }) => {
   const riders = useRequest(fetchRiders);
   const [now, setNow] = useState(() => Date.now());
   const isAdmin = session.role === "admin";
+  // Today's paid orders and money, from the owner's daily report (admins only).
+  const report = useRequest(() => (isAdmin ? fetchDailyReport() : Promise.resolve(null)), [isAdmin]);
 
   // Waiting times tick over without a refetch.
   useEffect(() => {
@@ -237,22 +239,41 @@ const OverviewPage = ({ session }) => {
     );
   }
 
-  const tiles = summary
+  // Admins: the day's paid orders and revenue from the daily report.
+  // Everyone else: orders on the board now (the board has no prices).
+  const fulfilment = (type) => report.data?.byFulfilment.find((row) => row.fulfilmentType === type)?.count ?? 0;
+  const reportTiles = report.data
     ? [
         {
           label: "Orders today",
-          value: summary.orders,
-          compare: `${summary.delivery} delivery · ${summary.pickup} pickup`,
+          value: report.data.orders,
+          compare: `${fulfilment("delivery")} delivery · ${fulfilment("pickup")} pickup`,
         },
+        {
+          label: "Sales today",
+          value: formatNaira(report.data.revenue),
+          compare: report.data.refunds.count
+            ? `${formatNaira(report.data.refunds.total)} to refund (${report.data.refunds.count})`
+            : report.data.orders
+              ? `${formatNaira(Math.round(report.data.revenue / report.data.orders))} per order`
+              : undefined,
+        },
+      ]
+    : [
+        { label: "Orders today", value: "–", compare: report.status === "loading" ? "Loading…" : "Couldn't load" },
+        { label: "Sales today", value: "–" },
+      ];
+  const tiles = summary
+    ? [
         ...(isAdmin
-          ? [
+          ? reportTiles
+          : [
               {
-                label: "Sales today",
-                value: formatNaira(summary.sales),
-                compare: summary.orders ? `${formatNaira(summary.average)} per order` : undefined,
+                label: "Orders in progress",
+                value: summary.orders,
+                compare: `${summary.delivery} delivery · ${summary.pickup} pickup`,
               },
-            ]
-          : []),
+            ]),
         { label: "To send to kitchen", value: summary.toSend },
         { label: "In the kitchen", value: summary.inKitchen },
         {

@@ -4,7 +4,7 @@ import Switch from "../../components/ui/Switch";
 import { formatNaira } from "../../lib/format";
 import printerIcon from "../../assets/icons/printer.svg";
 import CounterModal from "./CounterModal";
-import { cashSuggestions, paymentLabel } from "./counterRules";
+import { MAX_CASH_OVER, cashSuggestions, paymentLabel } from "./counterRules";
 
 // Figma "Admin · Pickup counter · Cash payment" (698:18275). Cash works out
 // the change. Transfer and POS card have no Figma frame yet: they ask staff
@@ -22,7 +22,8 @@ const CashIcon = () => (
   </svg>
 );
 
-const PaymentDialog = ({ open, method, total, ticketLabel, busy, onClose, onComplete }) => {
+// `note` explains a total that changed after the server priced the order.
+const PaymentDialog = ({ open, method, total, ticketLabel, note, busy, onClose, onComplete }) => {
   const [received, setReceived] = useState("");
   const [printReceipt, setPrintReceipt] = useState(true);
   const inputRef = useRef(null);
@@ -33,6 +34,7 @@ const PaymentDialog = ({ open, method, total, ticketLabel, busy, onClose, onComp
   const amount = Number(received.replace(/\D/g, "")) || 0;
   const change = amount - total;
   const enough = !isCash || amount >= total;
+  const tooMuch = isCash && change > MAX_CASH_OVER;
 
   const complete = () =>
     onComplete({
@@ -60,6 +62,11 @@ const PaymentDialog = ({ open, method, total, ticketLabel, busy, onClose, onComp
         </div>
       }
     >
+      {note && (
+        <p role="alert" className="rounded-2xl bg-tomato/10 px-4 py-3 text-sm font-bold text-tomato">
+          {note}
+        </p>
+      )}
       <div className="flex items-center justify-between rounded-2xl bg-cream px-4 py-4">
         <span className="text-[15px] font-semibold">Amount due</span>
         <span className="font-display text-[28px] font-extrabold">{formatNaira(total)}</span>
@@ -104,19 +111,21 @@ const PaymentDialog = ({ open, method, total, ticketLabel, busy, onClose, onComp
             id="change-to-give"
             aria-live="polite"
             className={`flex items-center justify-between rounded-2xl px-4 py-4 text-cream-light ${
-              amount === 0 ? "bg-ink/40" : enough ? "bg-leaf" : "bg-tomato"
+              amount === 0 ? "bg-ink/40" : enough && !tooMuch ? "bg-leaf" : "bg-tomato"
             }`}
           >
             <div>
               <p className="text-sm font-bold">
-                {amount === 0 ? "Change to give" : enough ? "Change to give" : "Not enough cash"}
+                {amount === 0 ? "Change to give" : tooMuch ? "Check the amount" : enough ? "Change to give" : "Not enough cash"}
               </p>
               <p className="text-xs opacity-90">
                 {amount === 0
                   ? "Type or tap what the customer handed over"
-                  : enough
-                    ? "Count it back to the customer"
-                    : `${formatNaira(-change)} short`}
+                  : tooMuch
+                    ? `That's more than ${formatNaira(MAX_CASH_OVER)} over the total`
+                    : enough
+                      ? "Count it back to the customer"
+                      : `${formatNaira(-change)} short`}
               </p>
             </div>
             <p className="font-display text-[30px] font-extrabold">
@@ -138,7 +147,7 @@ const PaymentDialog = ({ open, method, total, ticketLabel, busy, onClose, onComp
 
       <button
         type="button"
-        disabled={!enough || (isCash && amount === 0) || busy}
+        disabled={!enough || tooMuch || (isCash && amount === 0) || busy}
         onClick={complete}
         className={`${buttonStyles.red} w-full`}
       >

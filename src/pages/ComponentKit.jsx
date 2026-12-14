@@ -13,10 +13,10 @@ import ConfirmDialog from "../components/ui/ConfirmDialog";
 import useRequest from "../hooks/useRequest";
 import {
   fetchCustomers,
-  fetchMenu,
-  fetchOrders,
-  setDishStock,
-  updateOrderStatus,
+  fetchSampleMenu as fetchMenu,
+  fetchSampleOrders as fetchOrders,
+  setSampleDishStock as setDishStock,
+  updateSampleOrderStatus as updateOrderStatus,
 } from "../lib/api";
 import { formatClock, formatDay, formatNaira } from "../lib/format";
 

@@ -10,13 +10,18 @@ import useOnlineStatus from "../../hooks/useOnlineStatus";
 import {
   PACK_PRICE,
   NotEnoughCashError,
+  OrderGoneError,
+  PaymentUnclearError,
+  TotalChangedError,
+  ValidationError,
+  cancelCounterOrder,
   createWalkInOrder,
   fetchMenu,
   fetchOrders,
   nextTicketNumber,
   updateOrderStatus,
 } from "../../lib/api";
-import { OfflineError } from "../../lib/request";
+import { ApiError, OfflineError } from "../../lib/request";
 import { Link } from "../../lib/router";
 import bagIcon from "../../assets/icons/bag.svg";
 import wifiOffIcon from "../../assets/icons/wifi-off.svg";
@@ -64,6 +69,11 @@ const PickupCounter = ({ route }) => {
   const [query, setQuery] = useState("");
   const [plateEdit, setPlateEdit] = useState(null); // { dishId, startAt, existing }
   const [paying, setPaying] = useState(false);
+  // The order the server made for this ticket while it waits for its
+  // payment ({ code, total, raw }), after a changed total or a failed try.
+  // The next try charges it; closing the payment dialog cancels it.
+  const [pending, setPending] = useState(null);
+  const [totalNote, setTotalNote] = useState(null);
   const [sent, setSent] = useState(null); // { order, printReceipt }
   const [busy, setBusy] = useState(false);
   const [busyIds, setBusyIds] = useState(() => new Set());
@@ -162,6 +172,10 @@ const PickupCounter = ({ route }) => {
 
   const clearTicket = () => setDraft(emptyDraft());
 
+  // What staff are asked to charge: the server's total once it has priced
+  // the order, else the till's.
+  const amountDue = pending?.total ?? totals.total;
+
   const charge = async ({ method: paidWith, received, change, printReceipt }) => {
     setBusy(true);
     try {
@@ -172,26 +186,53 @@ const PickupCounter = ({ route }) => {
         packs: totals.packs,
         note: notes.join(" · "),
         payment: { method: paidWith, received, change },
+        expectedTotal: amountDue,
+        pending,
       });
       // The ticket is paid: clear it now, not on "New order", so leaving
       // through "View in Live orders" (or the back button mid-send) can't
       // leave the same food on the till to be charged again.
       savedDraft = emptyDraft();
       setDraft(emptyDraft());
+      setPending(null);
+      setTotalNote(null);
       setPaying(false);
       setSent({ order, printReceipt });
     } catch (error) {
+      // Still waiting for its payment: keep it, so the next try charges the
+      // same order instead of making a second one.
+      setPending(error.pendingOrder ?? null);
+      if (error instanceof TotalChangedError) {
+        setTotalNote(`${error.message} The server counts take-away packs per dish.`);
+        return;
+      }
+      if (error instanceof PaymentUnclearError || error instanceof OrderGoneError) {
+        setTotalNote(null);
+        setPaying(false);
+        say(error.message, "error");
+        return;
+      }
       say(
         error instanceof OfflineError
           ? "No internet. The order wasn't sent; try again when you're back online."
           : error instanceof NotEnoughCashError
             ? `${error.message}. The order wasn't sent.`
-            : "Something went wrong. The order wasn't sent; try again.",
+            : error instanceof ValidationError || (error instanceof ApiError && error.status < 500)
+              ? `${error.message} The order wasn't sent.`
+              : "Something went wrong. The order wasn't sent; try again.",
         "error",
       );
     } finally {
       setBusy(false);
     }
+  };
+
+  // Closing the payment dialog gives up on an order that's still unpaid.
+  const closePayment = () => {
+    if (pending) cancelCounterOrder(pending.code);
+    setPending(null);
+    setTotalNote(null);
+    setPaying(false);
   };
 
   const newOrder = () => setSent(null);
@@ -207,7 +248,9 @@ const PickupCounter = ({ route }) => {
       say(
         error instanceof OfflineError
           ? "No internet. Nothing was changed; try again when you're back online."
-          : "Something went wrong. Nothing was changed; try again.",
+          : error instanceof ApiError && error.status < 500
+            ? error.message
+            : "Something went wrong. Nothing was changed; try again.",
         "error",
       );
     } finally {
@@ -408,10 +451,11 @@ const PickupCounter = ({ route }) => {
         <PaymentDialog
           open
           method={method}
-          total={totals.total}
-          ticketLabel={`Ticket #W-${nextTicketNumber()}${customer.name ? ` · ${customer.name}` : ""}`}
+          total={amountDue}
+          ticketLabel={`New ticket${customer.name ? ` · ${customer.name}` : ""}`}
+          note={totalNote}
           busy={busy}
-          onClose={() => setPaying(false)}
+          onClose={closePayment}
           onComplete={charge}
         />
       )}

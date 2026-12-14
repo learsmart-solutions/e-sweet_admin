@@ -1,42 +1,44 @@
-import { simulateRequest } from "./request";
+import {
+  ApiError,
+  NOT_MODIFIED,
+  apiRequest,
+  koboFromNaira,
+  nairaFromKobo,
+  newIdempotencyKey,
+  simulateRequest,
+} from "./request";
 import { CATEGORIES, MENU } from "../data/menu";
-import { ORDERS, PACK_PRICE } from "../data/orders";
-
-// Take-away pack price, so pages can show "Take-away packs (3 × ₦200)".
-export { PACK_PRICE };
+import { ORDERS } from "../data/orders";
 import { CUSTOMERS, RIDERS, TEAM } from "../data/people";
-import { ADDRESS_POINTS, KITCHEN, RIDER_START } from "../data/places";
-import { inKitchen } from "./kitchen";
+import { KITCHEN, RIDER_START } from "../data/places";
 import { HISTORY_DAYS, salesBetween } from "../data/sales";
 import { buildSalesReport, exportRows, parseDay, periodFor } from "./salesReport";
 
+// Every page reads and changes data through these functions only. Most of
+// them call the e'sweet API (e-sweet-backend, through lib/request.js) and
+// turn its answers into the shapes the pages were built on, so the pages
+// barely know the difference:
+//
+//   Orders, kitchen, driver app   GET /kitchen/orders (polled) and the
+//                                 moves under /kitchen/orders/{code}/…
+//   Pickup counter                /counter/orders, confirm-payment
+//   Menu and stock                /admin/menu (admins), /menu (everyone else)
+//   Store settings                /admin/store
+//   Team invites                  POST /staff/invites
+//   Today's money                 /admin/reports/daily, /counter/totals
+//
+// The API has nothing yet for: the team list, customers, driver locations
+// and drivers' online status, sales over a range of days, and dish options
+// (proteins and extras). Those keep the sample data below, marked
+// "Stand-in", until it does. Some things live only on this device until
+// then: the driver's online switch, their "delivered today" count, pending
+// invites, and the reasons staff give for cancelling.
+//
+// Anything that changes data tells subscribers, so every open page (and the
+// sidebar counts) updates; useRequest does this for you.
+
 // Where the kitchen is, for the dispatch map.
 export const KITCHEN_LOCATION = KITCHEN;
-
-// Stand-in API. Every page reads and changes data through these functions
-// only, so when Olamide's API is ready we swap the insides of this file
-// and the pages don't change.
-//
-// Each call waits a moment and fails with OfflineError when the device is
-// offline, like a real request. Changes live in memory until the page is
-// reloaded. Anything that changes data tells subscribers, so every open
-// page (and the sidebar count) updates; useRequest does this for you.
-
-// Delivery orders carry their drop-off pin (`dropOff: { lat, lng }`), as the
-// real API should from the checkout map. Unknown sample addresses fall back
-// to a point near the kitchen.
-const withDropOff = (order) =>
-  order.type === "delivery"
-    ? { ...order, dropOff: ADDRESS_POINTS[order.address] ?? { lat: KITCHEN.lat + 0.004, lng: KITCHEN.lng + 0.004 } }
-    : order;
-
-const db = {
-  orders: structuredClone(ORDERS).map(withDropOff),
-  menu: structuredClone(MENU),
-  customers: structuredClone(CUSTOMERS),
-  team: structuredClone(TEAM),
-  riders: structuredClone(RIDERS),
-};
 
 const listeners = new Set();
 let version = 0;
@@ -52,7 +54,6 @@ const changed = () => {
   listeners.forEach((listener) => listener());
 };
 
-// Hand out copies so pages can't change the "server" data by accident.
 const copy = (value) => structuredClone(value);
 
 class NotFoundError extends Error {
@@ -68,29 +69,311 @@ const findOrThrow = (list, id, what) => {
   return item;
 };
 
-// ── Orders ──────────────────────────────────────────────────────────────
+// A field the server refused, so the page can show it by that field.
+export class ValidationError extends Error {
+  constructor(field, message) {
+    super(message);
+    this.name = "ValidationError";
+    this.field = field;
+  }
+}
 
-export const fetchOrders = () => simulateRequest(() => copy(db.orders));
+// API validation answers as ValidationError (with the field the page
+// knows), anything else as it is.
+const asValidation = (error, fields = {}) => {
+  if (error instanceof ApiError && error.code === "VALIDATION_ERROR") {
+    const field = error.field?.split(".")[0];
+    return new ValidationError(fields[field] ?? field ?? "form", error.message);
+  }
+  return error;
+};
 
-export const fetchOrder = (id) =>
-  simulateRequest(() => copy(findOrThrow(db.orders, id, "Order")));
+// ── Store (fees and hours) ──────────────────────────────────────────────
 
-// Moves an order to `status` and records it on the timeline. Opening or
-// acting on an order also clears its NEW tag.
-export const updateOrderStatus = (id, status) =>
-  simulateRequest(() => {
-    const order = findOrThrow(db.orders, id, "Order");
-    order.status = status;
-    order.isNew = false;
-    order.history.push({ status, at: new Date().toISOString() });
+// Take-away pack price in naira, so pages can show "Take-away packs (3 ×
+// ₦200)". It's the store's setting (GET /store), refreshed with the menu;
+// the server prices every order with it anyway.
+export let PACK_PRICE = 200;
+
+const DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+
+const toStoreSettings = (settings) => ({
+  orderingPaused: settings.orderingPaused,
+  packFee: nairaFromKobo(settings.packUnitFeeKobo),
+  deliveryFee: nairaFromKobo(settings.deliveryFeeKobo),
+  // day → { open: "10:00", close: "21:00" } or null (closed all day)
+  hours: Object.fromEntries(DAYS.map((day) => [day, settings.openingHours[day] ?? null])),
+  timezone: settings.timezone,
+});
+
+/** Admin: the store as staff edit it. */
+export const fetchStoreSettings = async () => {
+  const settings = toStoreSettings(await apiRequest("/admin/store"));
+  PACK_PRICE = settings.packFee;
+  return settings;
+};
+
+/**
+ * Admin: pause ordering, change fees or replace the opening hours. Send
+ * only what changes: { orderingPaused?, packFee?, deliveryFee?, hours? }
+ * (fees in naira; hours for all seven days).
+ */
+export const saveStoreSettings = async (patch) => {
+  const body = {};
+  if (patch.orderingPaused !== undefined) body.orderingPaused = patch.orderingPaused;
+  if (patch.packFee !== undefined) body.packUnitFeeKobo = koboFromNaira(patch.packFee);
+  if (patch.deliveryFee !== undefined) body.deliveryFeeKobo = koboFromNaira(patch.deliveryFee);
+  if (patch.hours !== undefined) body.openingHours = patch.hours;
+  try {
+    const settings = toStoreSettings(
+      await apiRequest("/admin/store", { method: "PATCH", body }),
+    );
+    PACK_PRICE = settings.packFee;
     changed();
-    return copy(order);
-  }, 400);
+    return settings;
+  } catch (error) {
+    throw asValidation(error, {
+      packUnitFeeKobo: "packFee",
+      deliveryFeeKobo: "deliveryFee",
+      openingHours: "hours",
+    });
+  }
+};
 
-// ── Kitchen (chef) ──────────────────────────────────────────────────────
+// The public store state (GET /store): open now, paused, fees, today's
+// hours. Any role can read it; the till uses it for the pack price.
+export const fetchStore = async () => {
+  const store = await apiRequest("/store");
+  PACK_PRICE = nairaFromKobo(store.packUnitFeeKobo);
+  return {
+    open: store.open,
+    paused: store.paused,
+    packFee: PACK_PRICE,
+    deliveryFee: nairaFromKobo(store.deliveryFeeKobo),
+    todayHours: store.todayHours,
+  };
+};
 
-// Synchronous, for the red count on Kitchen orders in the sidebar.
-export const countToCook = () => db.orders.filter(inKitchen).length;
+// ── Orders: the kitchen board ───────────────────────────────────────────
+//
+// GET /kitchen/orders is the staff board: paid orders not yet finished
+// (received, preparing, ready, out for delivery). It's polled with
+// `since`, and answers 304 while nothing has changed. Board orders carry no
+// prices: the dashboard shows money only for walk-ins it placed itself.
+//
+// API status → the StatusPill labels the pages use:
+//   received                Pending (waiting for staff to send it on)
+//   preparing               Pending, with sentToKitchenAt (in the kitchen)
+//   ready                   Ready for dispatch / Ready for pickup
+//   out_for_delivery        On the way
+//   completed               Completed
+//   cancelled, rejected     Cancelled
+//
+// Finished orders leave the board. Ones this device moved keep the status
+// the API answered with; for others, an order that leaves while received
+// or preparing was turned down or cancelled (those are its only ways off
+// the board), and one that leaves while ready or on the way is counted as
+// completed (it could have been cancelled; the board doesn't say).
+
+const POLL_MS = 8000;
+
+const LABELS = {
+  awaiting_payment: "Awaiting payment",
+  received: "Pending",
+  preparing: "Pending",
+  out_for_delivery: "On the way",
+  completed: "Completed",
+  cancelled: "Cancelled",
+  rejected: "Cancelled",
+  expired: "Cancelled",
+};
+
+const readyLabel = (type) => (type === "delivery" ? "Ready for dispatch" : "Ready for pickup");
+const labelFor = (status, type) => (status === "ready" ? readyLabel(type) : LABELS[status] ?? "Pending");
+
+const pad3 = (n) => String(n).padStart(3, "0");
+
+const formatAddress = (address) =>
+  address ? [address.street, address.area, address.state].filter(Boolean).join(", ") : "";
+
+// Codes opened on this device, so their NEW tag goes. Kept for the tab.
+const seen = new Set();
+
+// Money and payment for walk-ins this device placed (the board has none):
+// code → { subtotal, packs, total, paymentMethod, cashReceived, change }.
+const counterMoney = new Map();
+
+const historyFor = (raw, type) =>
+  [
+    raw.receivedAt && { status: "Placed", at: raw.receivedAt },
+    raw.acceptedAt && { status: "Sent to kitchen", at: raw.acceptedAt },
+    raw.readyAt && { status: readyLabel(type), at: raw.readyAt, by: "chef" },
+    raw.outForDeliveryAt && { status: "On the way", at: raw.outForDeliveryAt },
+  ].filter(Boolean);
+
+// A BoardOrder (or the board order a move answers with) in the page shape.
+const toOrder = (raw) => {
+  const type = raw.fulfilmentType;
+  const walkIn = raw.source === "walk_in_counter";
+  const money = counterMoney.get(raw.code);
+  return {
+    id: raw.code,
+    code: `#${raw.code}`,
+    apiStatus: raw.status,
+    type,
+    status: labelFor(raw.status, type),
+    isNew: raw.status === "received" && !seen.has(raw.code),
+    sentToKitchenAt: raw.status === "received" ? null : raw.acceptedAt,
+    placedAt: raw.receivedAt ?? raw.acceptedAt ?? new Date().toISOString(),
+    scheduledFor: null,
+    customerId: null,
+    customer: {
+      name: raw.customerName || (walkIn ? "Walk-in" : "Customer"),
+      phone: raw.phone ?? "",
+    },
+    address: formatAddress(raw.address),
+    landmark: raw.address?.directions ?? "",
+    dropOff: null,
+    items: raw.items.map((item, index) => ({
+      id: `${raw.code}-${index}`,
+      qty: item.quantity,
+      name: item.name,
+      options: "",
+      price: null,
+    })),
+    note: raw.kitchenNote ?? "",
+    payment: walkIn ? "Paid at counter" : "Paid online",
+    walkIn,
+    callNumber: raw.callNumber,
+    ticketNumber: raw.callNumber != null ? pad3(raw.callNumber) : raw.code.slice(-3),
+    packCount: raw.packCount,
+    subtotal: money?.subtotal ?? null,
+    packs: money?.packs ?? null,
+    deliveryFee: null,
+    total: money?.total ?? null,
+    paymentMethod: money?.paymentMethod ?? null,
+    cashReceived: money?.cashReceived ?? null,
+    change: money?.change ?? null,
+    riderId: null,
+    cancelReason: raw.cancelReason ?? null,
+    history: historyFor(raw, type),
+  };
+};
+
+const board = {
+  version: null,
+  raw: new Map(), // code → BoardOrder, as the API last sent it
+  finished: new Map(), // code → page order, finished while this tab was open
+  loaded: false,
+};
+
+const boardOrders = () => [
+  ...[...board.raw.values()].map(toOrder),
+  ...board.finished.values(),
+];
+
+// An order that left the board between polls (see the note above).
+const finishedFromBoard = (raw) => {
+  const left = ["received", "preparing"].includes(raw.status) ? "cancelled" : "completed";
+  const order = toOrder({ ...raw, status: left });
+  order.history.push({ status: order.status, at: new Date().toISOString() });
+  return order;
+};
+
+let boardRequest = null;
+// Counts moves made on this device. A poll that was already on its way when
+// a move landed can carry the order's old status, so its answer is dropped
+// (the version stays, and the next poll fetches the board again).
+let movesMade = 0;
+
+/** Fetches the board (304 keeps the copy we have). Resolves with the orders. */
+const loadBoard = () => {
+  if (boardRequest) return boardRequest;
+  const query = board.version != null ? `?since=${board.version}` : "";
+  const movesAtStart = movesMade;
+  boardRequest = apiRequest(`/kitchen/orders${query}`)
+    .then((answer) => {
+      const stale = board.loaded && movesMade !== movesAtStart;
+      if (answer !== NOT_MODIFIED && !stale) {
+        const next = new Map(answer.orders.map((raw) => [raw.code, raw]));
+        if (board.loaded) {
+          board.raw.forEach((raw, code) => {
+            if (!next.has(code) && !board.finished.has(code)) {
+              board.finished.set(code, finishedFromBoard(raw));
+            }
+          });
+        }
+        board.raw = next;
+        board.version = answer.version;
+        board.loaded = true;
+        changed();
+      }
+      return boardOrders();
+    })
+    .finally(() => {
+      boardRequest = null;
+    });
+  return boardRequest;
+};
+
+let pollTimer = null;
+
+// Keeps the board fresh while the dashboard is open: every few seconds
+// while the tab is visible, and straight away when it comes back. Stops on
+// a 401 (signed out); the next fetchOrders starts it again.
+export const startBoardPolling = () => {
+  if (pollTimer) return;
+  const poll = () => {
+    if (document.visibilityState !== "visible") return;
+    loadBoard().catch((error) => {
+      if (error instanceof ApiError && error.status === 401) stopBoardPolling();
+    });
+  };
+  pollTimer = window.setInterval(poll, POLL_MS);
+  document.addEventListener("visibilitychange", poll);
+  stopPoll = () => document.removeEventListener("visibilitychange", poll);
+  if (!board.loaded) poll();
+};
+
+let stopPoll = () => {};
+const stopBoardPolling = () => {
+  window.clearInterval(pollTimer);
+  pollTimer = null;
+  stopPoll();
+};
+
+/** Forget everything loaded for the last person (after signing in again). */
+export const resetStaffData = () => {
+  stopBoardPolling();
+  board.version = null;
+  board.raw = new Map();
+  board.finished = new Map();
+  board.loaded = false;
+  seen.clear();
+  counterMoney.clear();
+  menuCache = null;
+  useAdminMenu = true;
+  changed();
+};
+
+export const fetchOrders = async () => {
+  startBoardPolling();
+  return copy(await loadBoard());
+};
+
+export const fetchOrder = async (id) => {
+  const orders = await fetchOrders();
+  const order = orders.find((entry) => entry.id === id);
+  if (!order) throw new NotFoundError("Order");
+  return order;
+};
+
+// Synchronous, for the sidebar's red counts: orders waiting for staff to
+// send them to the kitchen, and orders the chef has to cook.
+export const countPendingOrders = () =>
+  [...board.raw.values()].filter((raw) => raw.status === "received").length;
+export const countToCook = () =>
+  [...board.raw.values()].filter((raw) => raw.status === "preparing").length;
 
 // Ready on an order that's no longer in the kitchen. `cancelled` tells the
 // chef to stop cooking, rather than that the attendant moved it on.
@@ -103,90 +386,97 @@ export class AlreadyReadyError extends Error {
   }
 }
 
-// The chef's Ready button (Figma Part 6): moves the order to Ready for
-// dispatch / Ready for pickup, so it shows as ready on the attendant's
-// Live orders and, for pickups, on the Pickup queue.
-export const markOrderReady = (id) =>
-  simulateRequest(() => {
-    const order = findOrThrow(db.orders, id, "Order");
-    if (!inKitchen(order)) throw new AlreadyReadyError(order);
-    order.status = order.type === "delivery" ? "Ready for dispatch" : "Ready for pickup";
-    order.history.push({ status: order.status, at: new Date().toISOString(), by: "chef" });
-    changed();
-    return copy(order);
-  }, 400);
+// A board move: POST /kitchen/orders/{code}/{action}. The answer is the
+// order as it is now; one that has finished leaves the board.
+const move = async (id, action, body) => {
+  const raw = await apiRequest(`/kitchen/orders/${encodeURIComponent(id)}/${action}`, {
+    method: "POST",
+    ...(body ? { body } : {}),
+  });
+  movesMade += 1;
+  seen.add(raw.code);
+  if (IN_PROGRESS.has(raw.status)) {
+    board.raw.set(raw.code, raw);
+  } else {
+    board.raw.delete(raw.code);
+    const order = toOrder({ ...raw, cancelReason: body?.reason });
+    order.history.push({ status: order.status, at: new Date().toISOString() });
+    board.finished.set(raw.code, order);
+  }
+  changed();
+  return toOrder(raw);
+};
 
-// "Send to kitchen": the order stays Pending (a Scheduled one becomes
-// Pending) and waits for the chef to mark it ready.
-export const sendToKitchen = (id) =>
-  simulateRequest(() => {
-    const order = findOrThrow(db.orders, id, "Order");
-    const at = new Date().toISOString();
-    order.status = "Pending";
-    order.isNew = false;
-    order.sentToKitchenAt = at;
-    order.history.push({ status: "Sent to kitchen", at });
-    changed();
-    return copy(order);
-  }, 400);
+const IN_PROGRESS = new Set(["received", "preparing", "ready", "out_for_delivery"]);
 
-// Cancels an order. `reason` is what the customer is told on WhatsApp
-// ("Item sold out", "Kitchen closing", "Customer asked").
-export const cancelOrder = (id, reason) =>
-  simulateRequest(() => {
-    const order = findOrThrow(db.orders, id, "Order");
-    order.status = "Cancelled";
-    order.isNew = false;
-    order.cancelReason = reason;
-    order.history.push({ status: "Cancelled", at: new Date().toISOString() });
-    changed();
-    return copy(order);
-  }, 400);
+const statusOf = (id) =>
+  board.raw.get(id)?.status ?? board.finished.get(id)?.apiStatus ?? null;
 
-export const markOrderSeen = (id) =>
-  simulateRequest(() => {
-    const order = findOrThrow(db.orders, id, "Order");
-    if (order.isNew) {
-      order.isNew = false;
-      changed();
+// "Send to kitchen": received → preparing. The chef then marks it ready.
+export const sendToKitchen = (id) => move(id, "accept");
+
+// The chef's Ready button: preparing → ready. When someone else has moved
+// it on (or cancelled it) the API answers INVALID_STATE_TRANSITION; the
+// board is reloaded so the chef sees why.
+export const markOrderReady = async (id) => {
+  try {
+    return await move(id, "ready");
+  } catch (error) {
+    if (error instanceof ApiError && error.code === "INVALID_STATE_TRANSITION") {
+      const orders = await loadBoard().catch(() => boardOrders());
+      const order = orders.find((entry) => entry.id === id) ?? { code: `#${id}`, status: "Cancelled" };
+      throw new AlreadyReadyError(order);
     }
-    return copy(order);
-  }, 0);
+    throw error;
+  }
+};
 
-export const assignRider = (orderId, riderId) =>
-  simulateRequest(() => {
-    const order = findOrThrow(db.orders, orderId, "Order");
-    findOrThrow(db.riders, riderId, "Driver");
-    order.riderId = riderId;
+// Cancels an order, with the reason staff picked ("Item sold out",
+// "Kitchen closing", "Customer asked"). The customer gets a fixed message,
+// never the reason. Which move depends on where the order is: one not yet
+// accepted is rejected; one cooking or ready is cancelled; one on the way
+// is a failed delivery, which only admins (and the driver, below) may do.
+export const cancelOrder = (id, reason) => {
+  const status = statusOf(id);
+  const action =
+    status === "received" ? "reject" : status === "out_for_delivery" ? "delivery-failed" : "cancel";
+  return move(id, action, { reason });
+};
+
+// The other moves, by the label the page moves the order to:
+//   On the way   a driver picked it up (out-for-delivery; the API gives the
+//                delivery to whoever sends it)
+//   Completed    delivered (deliveries) or collected (pickups)
+export const updateOrderStatus = (id, status) => {
+  if (status === "On the way") return move(id, "out-for-delivery");
+  if (status === "Completed") {
+    const raw = board.raw.get(id);
+    return move(id, raw?.fulfilmentType === "delivery" ? "delivered" : "collected");
+  }
+  throw new Error(`Can't move an order to ${status}`);
+};
+
+export const markOrderSeen = async (id) => {
+  if (!seen.has(id)) {
+    seen.add(id);
     changed();
-    return copy(order);
-  }, 400);
-
-// Synchronous, for the sidebar's red count.
-export const countPendingOrders = () =>
-  db.orders.filter((order) => order.status === "Pending").length;
+  }
+  return boardOrders().find((order) => order.id === id) ?? null;
+};
 
 // ── Pickup counter (walk-ins) ───────────────────────────────────────────
 
-const pad = (n) => String(n).padStart(3, "0");
+// The till shows "Ticket #…" before the order exists; the API hands out
+// the real call number when the walk-in is paid.
+export const nextTicketNumber = () => null;
 
-// The number the next walk-in ticket will get ("032"). Synchronous so the
-// till can show "Ticket #W-032" before the order is placed; the real API
-// should hand out the number when the order is created.
-export const nextTicketNumber = () => {
-  const used = db.orders
-    .filter((order) => order.walkIn)
-    .map((order) => Number(order.ticketNumber));
-  return pad(Math.max(0, ...used) + 1);
-};
+// Errors that leave the order waiting for its payment carry `pendingOrder`
+// ({ code, total, raw }). The till keeps it and charges that same order on
+// the next try, so a retry never makes a second order; closing the payment
+// dialog cancels it (cancelCounterOrder).
+const withPending = (error, order) =>
+  Object.assign(error, { pendingOrder: { code: order.code, total: nairaFromKobo(order.totalKobo), raw: order } });
 
-// Places a walk-in order from the counter. It's paid at the window, so it
-// goes straight to the kitchen and shows on Live orders as
-// "Pickup · Walk-in" until the chef marks it ready.
-//
-//   items    [{ qty, name, options, price }]  price = line total
-//   packs    number of take-away packs
-//   payment  { method: "cash" | "transfer" | "pos", received?, change? }
 export class NotEnoughCashError extends Error {
   constructor(short) {
     super(`Cash received is ₦${short.toLocaleString("en-NG")} short of the total`);
@@ -194,241 +484,410 @@ export class NotEnoughCashError extends Error {
   }
 }
 
-export const createWalkInOrder = ({ customer, items, packs, note, payment }) =>
-  simulateRequest(() => {
-    const subtotal = items.reduce((sum, item) => sum + item.price, 0);
-    const packsTotal = packs * PACK_PRICE;
-    const total = subtotal + packsTotal;
-    // The till checks this too, but the server has the last word: cash must
-    // cover the total, and the change is worked out here, not trusted.
-    if (payment.method === "cash" && !((payment.received ?? 0) >= total)) {
-      throw new NotEnoughCashError(total - (payment.received ?? 0));
-    }
-    const ticketNumber = nextTicketNumber();
-    const id = `W-${ticketNumber}`;
-    const at = new Date().toISOString();
-    const order = {
-      id,
-      code: `#${id}`,
-      ticketNumber,
-      walkIn: true,
-      type: "pickup",
-      status: "Pending",
-      isNew: false,
-      placedAt: at,
-      sentToKitchenAt: at,
-      customerId: null,
-      customer: {
-        name: customer.name?.trim() || "Walk-in",
-        phone: customer.phone?.trim() || "",
+// The server priced the order differently from the till (packs follow each
+// dish's needsPack, and the pack fee may have changed). Nothing was charged
+// yet: staff charge the server's total.
+export class TotalChangedError extends Error {
+  constructor(tillTotal, total) {
+    super(
+      `The total is ₦${total.toLocaleString("en-NG")}, not ₦${tillTotal.toLocaleString("en-NG")}. Charge ₦${total.toLocaleString("en-NG")}.`,
+    );
+    this.name = "TotalChangedError";
+  }
+}
+
+// Saving the payment failed and we couldn't find out whether the server
+// recorded it (no signal, say). The order is left alone: staff check Live
+// orders before taking the money again.
+export class PaymentUnclearError extends Error {
+  constructor(code) {
+    super(`We couldn't tell if the payment for #${code} was saved. Check Live orders before you charge again.`);
+    this.name = "PaymentUnclearError";
+  }
+}
+
+// The order was cancelled or expired before it was paid.
+export class OrderGoneError extends Error {
+  constructor(code) {
+    super(`#${code} was cancelled before it was paid. Charge the ticket again.`);
+    this.name = "OrderGoneError";
+  }
+}
+
+const CHANNELS = { cash: "cash", transfer: "bank_transfer", pos: "card" };
+const PAID = new Set([...IN_PROGRESS, "completed"]);
+
+/** Cancels a walk-in that's still waiting for its payment. Never throws. */
+export const cancelCounterOrder = (code, reason = "Not paid") =>
+  apiRequest(`/counter/orders/${encodeURIComponent(code)}/cancel`, {
+    method: "POST",
+    body: { reason },
+  }).catch(() => {});
+
+// Records the payment. When the answer is lost or refused for a reason
+// other than short cash, the order is looked up (GET /counter/orders/{code})
+// before anything else happens: paid means carry on (a retry of a payment
+// that was saved answers ORDER_NOT_PAYABLE), still awaiting payment means
+// it can be charged again, and no answer means we can't tell.
+const confirmPayment = async (order, payment) => {
+  const isCash = payment.method === "cash";
+  try {
+    return await apiRequest(`/counter/orders/${encodeURIComponent(order.code)}/confirm-payment`, {
+      method: "POST",
+      body: {
+        channel: CHANNELS[payment.method],
+        amountReceivedKobo: isCash ? koboFromNaira(payment.received) : order.totalKobo,
       },
-      items: items.map((item, index) => ({ id: `${id}-${index}`, ...item })),
-      note: note ?? "",
-      payment: "Paid at counter",
-      paymentMethod: payment.method,
-      cashReceived: payment.method === "cash" ? payment.received : null,
-      change: payment.method === "cash" ? payment.received - total : null,
-      subtotal,
-      packs: packsTotal,
-      deliveryFee: 0,
-      total,
-      riderId: null,
-      history: [
-        { status: "Placed", at },
-        { status: "Sent to kitchen", at },
-      ],
-    };
-    db.orders.unshift(order);
-    changed();
-    return copy(order);
-  }, 500);
+    });
+  } catch (error) {
+    if (error instanceof ApiError && error.code === "AMOUNT_BELOW_TOTAL") {
+      throw withPending(new NotEnoughCashError(nairaFromKobo(order.totalKobo) - (payment.received ?? 0)), order);
+    }
+    let current;
+    try {
+      current = await apiRequest(`/counter/orders/${encodeURIComponent(order.code)}`);
+    } catch {
+      throw new PaymentUnclearError(order.code);
+    }
+    if (PAID.has(current.status)) return current;
+    if (current.status === "awaiting_payment") throw withPending(error, current);
+    throw new OrderGoneError(order.code);
+  }
+};
+
+// Places a walk-in order from the till, takes the payment and sends it to
+// the kitchen, in three calls:
+//   1. POST /counter/orders: the order, priced by the server (awaiting payment)
+//   2. POST /counter/orders/{code}/confirm-payment: the money staff took
+//   3. POST /kitchen/orders/{code}/accept: into the kitchen
+// Step 2 only runs once the server's total matches what staff are charging
+// (`expectedTotal`, naira); otherwise TotalChangedError hands back the
+// order with the server's total. Pass that back as `pending` to charge it.
+//
+//   items    [{ menuItemId, qty, name, options, price }]  price = line total
+//   payment  { method: "cash" | "transfer" | "pos", received? }
+export const createWalkInOrder = async ({ customer, items, note, payment, expectedTotal, pending }) => {
+  let order = pending?.raw;
+  if (!order) {
+    const name = customer.name?.trim();
+    const phone = customer.phone?.trim();
+    order = await apiRequest("/counter/orders", {
+      method: "POST",
+      headers: { "Idempotency-Key": newIdempotencyKey() },
+      body: {
+        items: items.map((item) => ({ menuItemId: item.menuItemId, quantity: item.qty })),
+        ...(name ? { customerName: name } : {}),
+        ...(phone ? { phone } : {}),
+        ...(note?.trim() ? { kitchenNote: note.trim().slice(0, 300) } : {}),
+      },
+    }).catch((error) => {
+      throw asValidation(error, { phone: "phone", customerName: "name" });
+    });
+  }
+
+  const total = nairaFromKobo(order.totalKobo);
+  if (expectedTotal !== total) {
+    throw withPending(new TotalChangedError(expectedTotal, total), order);
+  }
+
+  const isCash = payment.method === "cash";
+  if (isCash && !((payment.received ?? 0) >= total)) {
+    throw withPending(new NotEnoughCashError(total - (payment.received ?? 0)), order);
+  }
+
+  const paid = await confirmPayment(order, payment);
+
+  counterMoney.set(order.code, {
+    subtotal: nairaFromKobo(order.subtotalKobo),
+    packs: nairaFromKobo(order.packFeeKobo),
+    total,
+    paymentMethod: payment.method,
+    cashReceived: isCash ? payment.received : null,
+    change: isCash ? payment.received - total : null,
+  });
+
+  // Paid: into the kitchen. If this step fails (or it was already accepted)
+  // the order is still paid and shows on Live orders.
+  let placed;
+  try {
+    placed = await move(order.code, "accept");
+  } catch {
+    await loadBoard().catch(() => {});
+    placed = boardOrders().find((entry) => entry.id === order.code) ?? null;
+  }
+  changed();
+  // The call number is handed out when the payment is confirmed: the
+  // create answer has none.
+  const callNumber = paid?.callNumber ?? placed?.callNumber ?? null;
+  return copy({
+    ...(placed ?? {}),
+    id: order.code,
+    code: `#${order.code}`,
+    walkIn: true,
+    type: "pickup",
+    callNumber,
+    ticketNumber: callNumber != null ? pad3(callNumber) : order.code.slice(-3),
+    customer: { name: order.customerName || "Walk-in", phone: order.phone ?? "" },
+    items: order.items.map((item, index) => ({
+      id: `${order.code}-${index}`,
+      qty: item.quantity,
+      name: item.name,
+      options: "",
+      price: nairaFromKobo(item.lineTotalKobo),
+    })),
+    ...counterMoney.get(order.code),
+    payment: "Paid at counter",
+    placedAt: order.placedAt,
+  });
+};
+
+/** Walk-in orders still waiting for their payment, oldest first. */
+export const fetchUnpaidCounterOrders = async () =>
+  (await apiRequest("/counter/orders")).orders ?? [];
+
+// Today in Lagos as YYYY-MM-DD. /counter/totals and /admin/reports/daily
+// need `date` (422 without it); the kitchen's day is Lagos time.
+const lagosToday = () =>
+  new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Lagos" }).format(new Date());
+
+/** Counter money confirmed on a Lagos day (YYYY-MM-DD, today if left out). */
+export const fetchCounterTotals = async (date = lagosToday()) => {
+  const totals = await apiRequest(`/counter/totals?date=${encodeURIComponent(date)}`);
+  return {
+    date: totals.date,
+    count: totals.count,
+    total: nairaFromKobo(totals.totalKobo),
+    byChannel: totals.byChannel.map((row) => ({ ...row, total: nairaFromKobo(row.totalKobo) })),
+    byStaff: totals.byStaff.map((row) => ({ ...row, total: nairaFromKobo(row.totalKobo) })),
+  };
+};
 
 // ── Menu ────────────────────────────────────────────────────────────────
+//
+// Admins read GET /admin/menu (archived items and categories included) and
+// may change it; everyone else reads the public GET /menu. A dish:
+//   { id, slug, name, description, category, categoryId, price, image,
+//     badge, needsPack, stock: "in-stock" | "sold-out" | "hidden",
+//     proteins: [], extras: [] }
+// "hidden" is an archived item: it leaves the menu until it's restored.
+// The API has no dish options yet, so proteins and extras are always empty.
 
-export const fetchMenu = () => simulateRequest(() => copy(db.menu));
+// Category names for the dish form and the filters: the API's, once the
+// menu has loaded (before that, the sample list).
+export let MENU_CATEGORIES = CATEGORIES;
+let categoryIds = new Map(); // name → id (admins only)
+let menuCache = null;
 
-// stock: "in-stock" | "sold-out" | "hidden"
-export const setDishStock = (id, stock) =>
+const stockOf = (item) => (item.archived ? "hidden" : item.soldOutToday ? "sold-out" : "in-stock");
+
+const toDish = (item, category) => ({
+  id: item.id,
+  slug: item.slug,
+  name: item.name,
+  description: item.description,
+  category: category?.name ?? item.category ?? "Other",
+  categoryId: item.categoryId ?? category?.id ?? null,
+  price: nairaFromKobo(item.priceKobo),
+  image: item.image,
+  badge: item.badge,
+  needsPack: item.needsPack ?? category?.name !== "Drinks",
+  stock: stockOf(item),
+  proteins: [],
+  extras: [],
+});
+
+const loadAdminMenu = async () => {
+  const menu = await apiRequest("/admin/menu");
+  const categories = [...menu.categories].sort((a, b) => a.sortOrder - b.sortOrder);
+  const byId = new Map(categories.map((category) => [category.id, category]));
+  categoryIds = new Map(categories.map((category) => [category.name, category.id]));
+  MENU_CATEGORIES = categories.filter((category) => !category.archived).map((category) => category.name);
+  return [...menu.items]
+    .sort((a, b) => a.sortOrder - b.sortOrder)
+    // An archived category takes its items off the menu too.
+    .map((item) => {
+      const category = byId.get(item.categoryId);
+      return toDish(category?.archived ? { ...item, archived: true } : item, category);
+    });
+};
+
+const loadPublicMenu = async () => {
+  const [menu] = await Promise.all([apiRequest("/menu"), fetchStore().catch(() => null)]);
+  MENU_CATEGORIES = menu.categories.map((category) => category.name);
+  return menu.categories.flatMap((category) =>
+    category.items.map((item) => toDish(item, category)),
+  );
+};
+
+// Only admins may read the admin menu; anyone else gets the public one
+// (403 from the admin menu falls back to it).
+let useAdminMenu = true;
+export const fetchMenu = async () => {
+  if (useAdminMenu) {
+    try {
+      menuCache = await loadAdminMenu();
+      fetchStore().catch(() => {});
+      return copy(menuCache);
+    } catch (error) {
+      if (!(error instanceof ApiError && error.status === 403)) throw error;
+      useAdminMenu = false;
+    }
+  }
+  menuCache = await loadPublicMenu();
+  return copy(menuCache);
+};
+
+// stock: "in-stock" | "sold-out" | "hidden". Sold out lasts until Lagos
+// midnight. Hiding archives the item; showing it again restores it.
+export const setDishStock = async (id, stock) => {
+  const dish = menuCache?.find((entry) => entry.id === id);
+  const path = `/admin/menu-items/${encodeURIComponent(id)}`;
+  if (stock === "hidden") {
+    await apiRequest(`${path}/archive`, { method: "POST" });
+  } else {
+    if (dish?.stock === "hidden") await apiRequest(`${path}/restore`, { method: "POST" });
+    await apiRequest(`${path}/sold-out`, { method: stock === "sold-out" ? "PUT" : "DELETE" });
+  }
+  changed();
+  return { ...(dish ?? { id }), stock };
+};
+
+// Options running out (chicken, coleslaw): the API has no dish options yet.
+export const setOptionStock = async () => {
+  throw new Error("Choices aren't on the live menu yet.");
+};
+
+// Adds a dish (no `id`) or saves changes to one. Stock and hiding go
+// through setDishStock.
+//   dish: { id?, name, description, category, price, image, needsPack? }
+// `image` is an https link (uploads come later), or null for no photo.
+export const saveDish = async (dish) => {
+  const name = dish.name.trim();
+  if (!name) throw new ValidationError("name", "Add the dish name.");
+  const categoryId = categoryIds.get(dish.category);
+  if (!categoryId) throw new ValidationError("category", "Choose a category.");
+  if (!Number.isInteger(dish.price) || dish.price <= 0) {
+    throw new ValidationError("price", "Enter the price in naira.");
+  }
+  const image = dish.image || null;
+  if (image && !image.startsWith("https://")) {
+    throw new ValidationError("image", "Use a link that starts with https://.");
+  }
+  const body = {
+    categoryId,
+    name,
+    description: dish.description.trim(),
+    priceKobo: koboFromNaira(dish.price),
+    image,
+    ...(dish.needsPack !== undefined ? { needsPack: dish.needsPack } : {}),
+  };
+  try {
+    // Both answer { item }.
+    const { item } = dish.id
+      ? await apiRequest(`/admin/menu-items/${encodeURIComponent(dish.id)}`, { method: "PATCH", body })
+      : await apiRequest("/admin/menu-items", { method: "POST", body });
+    changed();
+    return toDish(item, { id: categoryId, name: dish.category });
+  } catch (error) {
+    // CONFLICT is a name already on the menu, or a category that has been
+    // archived since the menu loaded; the API's message says which.
+    if (error instanceof ApiError && error.code === "CONFLICT") {
+      throw new ValidationError(error.field === "categoryId" ? "category" : "name", error.message);
+    }
+    throw asValidation(error, { priceKobo: "price", categoryId: "category" });
+  }
+};
+
+// ── Today's money ───────────────────────────────────────────────────────
+
+/** Admin: the owner's totals for one Lagos day (YYYY-MM-DD, today if left out). */
+export const fetchDailyReport = async (date = lagosToday()) => {
+  const report = await apiRequest(`/admin/reports/daily?date=${encodeURIComponent(date)}`);
+  return {
+    date: report.date,
+    orders: report.orders,
+    revenue: nairaFromKobo(report.revenueKobo),
+    subtotal: nairaFromKobo(report.subtotalKobo),
+    packFees: nairaFromKobo(report.packFeeKobo),
+    deliveryFees: nairaFromKobo(report.deliveryFeeKobo),
+    discounts: nairaFromKobo(report.discountKobo),
+    refunds: { count: report.refunds.count, total: nairaFromKobo(report.refunds.totalKobo) },
+    byFulfilment: report.byFulfilment.map((row) => ({ ...row, revenue: nairaFromKobo(row.revenueKobo) })),
+    bySource: report.bySource.map((row) => ({ ...row, revenue: nairaFromKobo(row.revenueKobo) })),
+    byPaymentChannel: report.byPaymentChannel.map((row) => ({
+      ...row,
+      revenue: nairaFromKobo(row.revenueKobo),
+      received: nairaFromKobo(row.receivedKobo),
+    })),
+    unsentAlerts: report.unsentAlerts,
+  };
+};
+
+// ── Stand-in: customers ─────────────────────────────────────────────────
+// No customer endpoints for staff yet. Sample customers and their sample
+// orders (src/data/people.js, src/data/orders.js).
+
+const sample = {
+  menu: structuredClone(MENU),
+  orders: structuredClone(ORDERS),
+  customers: structuredClone(CUSTOMERS),
+  team: structuredClone(TEAM),
+  riders: structuredClone(RIDERS),
+};
+
+export const fetchCustomers = () => simulateRequest(() => copy(sample.customers));
+
+export const fetchCustomer = (id) =>
   simulateRequest(() => {
-    const dish = findOrThrow(db.menu, id, "Dish");
+    const customer = findOrThrow(sample.customers, id, "Customer");
+    const orders = sample.orders.filter((order) => order.customerId === id);
+    return copy({ ...customer, recentOrders: orders });
+  });
+
+/** The sample orders behind the sample customers. */
+export const fetchSampleOrders = () => simulateRequest(() => copy(sample.orders));
+
+// For the component kit (/kit): sample data its buttons can change without
+// touching the real kitchen.
+export const fetchSampleMenu = () => simulateRequest(() => copy(sample.menu));
+export const updateSampleOrderStatus = (id, status) =>
+  simulateRequest(() => {
+    const order = findOrThrow(sample.orders, id, "Order");
+    order.status = status;
+    order.history.push({ status, at: new Date().toISOString() });
+    changed();
+    return copy(order);
+  }, 300);
+export const setSampleDishStock = (id, stock) =>
+  simulateRequest(() => {
+    const dish = findOrThrow(sample.menu, id, "Dish");
     dish.stock = stock;
     changed();
     return copy(dish);
   }, 300);
 
-export const MENU_CATEGORIES = CATEGORIES;
-
-// A field the server refused, so the page can show it by that field.
-export class ValidationError extends Error {
-  constructor(field, message) {
-    super(message);
-    this.name = "ValidationError";
-    this.field = field;
-  }
-}
-
-// A protein or extra running out (chicken, coleslaw). Every dish that
-// offers it keeps selling with its other choices; customers just can't pick
-// this one. stock: "in-stock" | "sold-out". An option with no `stock` is in
-// stock. Returns how many dishes offer it.
-export const setOptionStock = (optionId, stock) =>
-  simulateRequest(() => {
-    let dishes = 0;
-    db.menu.forEach((dish) => {
-      const matches = [...(dish.proteins ?? []), ...(dish.extras ?? [])].filter(
-        (option) => option.id === optionId,
-      );
-      if (matches.length) dishes += 1;
-      matches.forEach((option) => {
-        option.stock = stock;
-      });
-    });
-    if (!dishes) throw new NotFoundError("Choice");
-    changed();
-    return dishes;
-  }, 300);
-
-const slugify = (text) =>
-  text
-    .toLowerCase()
-    .normalize("NFKD")
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-|-$/g, "") || "dish";
-
-const uniqueDishId = (name) => {
-  const base = slugify(name);
-  let id = base;
-  for (let n = 2; db.menu.some((dish) => dish.id === id); n += 1) id = `${base}-${n}`;
-  return id;
-};
-
-// Option ids are shared across dishes (setOptionStock sells out every
-// dish's copy), so a new one must not match any protein or extra already
-// on the menu, in either list. `taken` also holds ids given out in this save.
-const uniqueOptionId = (name, taken) => {
-  const base = slugify(name);
-  let id = base;
-  for (let n = 2; taken.has(id); n += 1) id = `${base}-${n}`;
-  taken.add(id);
-  return id;
-};
-
-// Adds a dish (no `id`) or saves changes to one. Stock and hiding go
-// through setDishStock; new dishes start in stock.
-//   dish: { id?, name, description, category, price, image, proteins, extras }
-//   proteins / extras: [{ id?, name, price, stock? }]
-// An option with no id is new and gets one no other option uses; send an
-// existing option's id to reuse it (same stock across dishes).
-// The real API should check the same things (and upload `image` to
-// storage; here it's whatever URL the page gives, e.g. a picked file).
-export const saveDish = (dish) =>
-  simulateRequest(() => {
-    const name = dish.name.trim();
-    if (!name) throw new ValidationError("name", "Add the dish name.");
-    if (!CATEGORIES.includes(dish.category)) {
-      throw new ValidationError("category", "Choose a category.");
-    }
-    if (!Number.isInteger(dish.price) || dish.price <= 0) {
-      throw new ValidationError("price", "Enter the price in naira.");
-    }
-    const taken = new Set(
-      [...db.menu, dish]
-        .flatMap((entry) => [...(entry.proteins ?? []), ...(entry.extras ?? [])])
-        .map((option) => option.id)
-        .filter(Boolean),
-    );
-    const clean = (options = []) =>
-      options.map((option) => ({
-        id: option.id || uniqueOptionId(option.name.trim(), taken),
-        name: option.name.trim(),
-        price: option.price,
-        stock: option.stock ?? "in-stock",
-      }));
-    const fields = {
-      name,
-      description: dish.description.trim(),
-      category: dish.category,
-      price: dish.price,
-      image: dish.image,
-      proteins: clean(dish.proteins),
-      extras: clean(dish.extras),
-    };
-
-    if (dish.id) {
-      const existing = findOrThrow(db.menu, dish.id, "Dish");
-      Object.assign(existing, fields);
-      changed();
-      return copy(existing);
-    }
-    const created = { id: uniqueDishId(name), stock: "in-stock", ...fields };
-    db.menu.push(created);
-    changed();
-    return copy(created);
-  }, 500);
-
-// ── People ──────────────────────────────────────────────────────────────
-
-export const fetchCustomers = () => simulateRequest(() => copy(db.customers));
-
-export const fetchCustomer = (id) =>
-  simulateRequest(() => {
-    const customer = findOrThrow(db.customers, id, "Customer");
-    const orders = db.orders.filter((order) => order.customerId === id);
-    return copy({ ...customer, recentOrders: orders });
-  });
-
-export const fetchTeam = () => simulateRequest(() => copy(db.team));
-
 // ── Team & roles ────────────────────────────────────────────────────────
+// Invites are real (POST /staff/invites). The API has no team list yet, so
+// the list is the sample team plus everyone invited from this tab; role
+// changes and removals stay on the sample list.
+//
+// person = { id, name, email, phone, role, status: "Active" | "Invited", lastSeen }
 
-// Everyone who can log in: the team (admin, attendant, chef) and the
-// drivers, who live in `riders` until the backend renames it.
-// person = { id, name, phone, role, status: "Active" | "Invited", lastSeen }
 const driverAsPerson = (rider) => ({
   id: rider.id,
   name: rider.name,
+  email: rider.email ?? "",
   phone: rider.phone,
   role: "driver",
   status: rider.invited ? "Invited" : "Active",
   lastSeen: rider.invited ? "Not joined yet" : rider.online ? "Online now" : "Offline",
 });
 
-const everyone = () => [...db.team, ...db.riders.map(driverAsPerson)];
+const everyone = () => [...sample.team, ...sample.riders.map(driverAsPerson)];
 
 export const fetchPeople = () => simulateRequest(() => copy(everyone()));
 
-// For the stand-in log in (auth.js), which wraps its own requests. Phones
-// are national digits without the 0, like auth.js: "8000000201".
-const national = (phone) => digits(phone).replace(/^234(?=\d{10})/, "").replace(/^0/, "");
-export const personByPhone = (phone) => {
-  const person = everyone().find((p) => national(p.phone) === phone);
-  return person ? copy(person) : null;
-};
-export const personById = (id) => {
-  const person = everyone().find((p) => p.id === id);
-  return person ? copy(person) : null;
-};
-
-// Setting a password from the invite SMS makes an invited person Active.
-export const markJoined = (id) => {
-  const member = db.team.find((p) => p.id === id);
-  const rider = db.riders.find((r) => r.id === id);
-  if (member) Object.assign(member, { status: "Active", lastSeen: "Online now" });
-  if (rider) rider.invited = false;
-  if (member || rider) changed();
-};
-
-export class PhoneInUseError extends Error {
-  constructor(name) {
-    super(`This number is already used by ${name}`);
-    this.name = "PhoneInUseError";
-  }
-}
-
-const checkPhoneFree = (phone, exceptId) => {
-  const clash = everyone().find((p) => p.id !== exceptId && digits(p.phone) === digits(phone));
-  if (clash) throw new PhoneInUseError(clash.name);
-};
+export const fetchTeam = () => simulateRequest(() => copy(sample.team));
 
 let personCount = 0;
 const newPersonId = (role) => {
@@ -436,48 +895,80 @@ const newPersonId = (role) => {
   return `${role === "driver" ? "r" : "t"}-new-${personCount}`;
 };
 
-// Drivers are stored as riders; everyone else in the team list.
-const storePerson = ({ id, name, phone, role, status, lastSeen }) => {
+const storePerson = ({ id, name, email, phone, role, status, lastSeen }) => {
   if (role === "driver") {
-    db.riders.push({ id, name, phone, bike: "", online: false, invited: status === "Invited" });
+    sample.riders.push({ id, name, email, phone, bike: "", online: false, invited: status === "Invited" });
   } else {
-    db.team.push({ id, name, phone, role, status, lastSeen });
+    sample.team.push({ id, name, email, phone, role, status, lastSeen });
   }
 };
 
 const takePerson = (id) => {
-  const teamIndex = db.team.findIndex((p) => p.id === id);
-  if (teamIndex !== -1) return db.team.splice(teamIndex, 1)[0];
-  const riderIndex = db.riders.findIndex((r) => r.id === id);
-  if (riderIndex !== -1) return driverAsPerson(db.riders.splice(riderIndex, 1)[0]);
+  const teamIndex = sample.team.findIndex((p) => p.id === id);
+  if (teamIndex !== -1) return sample.team.splice(teamIndex, 1)[0];
+  const riderIndex = sample.riders.findIndex((r) => r.id === id);
+  if (riderIndex !== -1) return driverAsPerson(sample.riders.splice(riderIndex, 1)[0]);
   throw new NotFoundError("Team member");
 };
 
-// Sends an SMS with a link to set a password (48 hours). Stand-in: just
-// adds them as Invited.
-export const inviteTeamMember = ({ name, phone, role }) =>
-  simulateRequest(() => {
-    checkPhoneFree(phone);
-    const person = { id: newPersonId(role), name: name.trim(), phone: phone.trim(), role, status: "Invited", lastSeen: "Not joined yet" };
-    storePerson(person);
-    changed();
-    return copy(person);
-  }, 500);
+// Invites an email as a chef, attendant or driver (POST /staff/invites).
+// The API sends no email: it returns a link, valid 48 hours, which the
+// admin passes on (WhatsApp, say). Inviting the same email again replaces
+// the old link. Admins can't be invited (the API refuses the role).
+// Resolves with { person, link }.
+export const inviteTeamMember = async ({ name, email, role }) => {
+  let answer;
+  try {
+    answer = await apiRequest("/staff/invites", {
+      method: "POST",
+      body: { email: email.trim(), role },
+    });
+  } catch (error) {
+    if (error instanceof ApiError && error.code === "EMAIL_TAKEN") {
+      throw new ValidationError("email", "This email already has a staff account.");
+    }
+    if (error instanceof ApiError && error.status === 403 && error.field === "role") {
+      throw new ValidationError("role", "Admins can't be invited here. Ask the developers to add one.");
+    }
+    throw asValidation(error);
+  }
+  const existing = everyone().find((p) => p.email && p.email.toLowerCase() === answer.invite.email.toLowerCase());
+  if (existing) takePerson(existing.id);
+  const person = {
+    id: existing?.id ?? newPersonId(role),
+    name: name?.trim() || answer.invite.email,
+    email: answer.invite.email,
+    phone: "",
+    role: answer.invite.role,
+    status: "Invited",
+    lastSeen: "Not joined yet",
+    inviteExpiresAt: answer.invite.expiresAt,
+  };
+  storePerson(person);
+  changed();
+  return { person: copy(person), token: answer.token };
+};
 
-export const resendInvite = (id) =>
-  simulateRequest(() => {
-    const person = everyone().find((p) => p.id === id);
-    if (!person) throw new NotFoundError("Team member");
-    return copy(person);
-  }, 400);
+// A new invite to the same email (the old link stops working).
+export const resendInvite = async (id) => {
+  const person = everyone().find((p) => p.id === id);
+  if (!person) throw new NotFoundError("Team member");
+  if (!person.email) throw new ValidationError("email", "Add their email first.");
+  return inviteTeamMember({ name: person.name, email: person.email, role: person.role });
+};
 
-// A change the team rules don't allow. `message` is shown to the admin as
-// it is, e.g. "Musa I. is delivering #ES-1043. Remove them once it's
-// delivered."
+// A change the team rules don't allow. `message` is shown as it is.
 export class TeamRuleError extends Error {
   constructor(message) {
     super(message);
     this.name = "TeamRuleError";
+  }
+}
+
+export class PhoneInUseError extends Error {
+  constructor(name) {
+    super(`This number is already used by ${name}`);
+    this.name = "PhoneInUseError";
   }
 }
 
@@ -487,8 +978,6 @@ const findPerson = (id) => {
   return person;
 };
 
-// The rules the page also shows, checked here too so the real API can't be
-// talked past them. `byId` is the signed-in admin's id.
 const checkTeamChange = (person, { byId, role, removing = false }) => {
   if (person.id === byId) {
     if (removing) throw new TeamRuleError("You can't remove yourself. Ask another admin.");
@@ -501,41 +990,22 @@ const checkTeamChange = (person, { byId, role, removing = false }) => {
   }
 };
 
-// A driver who's out with an order can't stop being a driver until it's
-// delivered: the order would be left with nobody to deliver it.
-const checkNotDelivering = (person) => {
-  const delivering = db.orders.find((order) => order.riderId === person.id && order.status === "On the way");
-  if (delivering) {
-    throw new TeamRuleError(`${person.name} is delivering ${delivering.code}. Wait until it's delivered.`);
-  }
-};
-
-// Their queued deliveries go back to "no driver" so someone else can take them.
-const releaseQueuedDeliveries = (riderId) => {
-  db.orders.forEach((order) => {
-    if (order.riderId === riderId && order.status !== "Completed" && order.status !== "Cancelled") {
-      order.riderId = null;
-    }
-  });
-};
-
-// Changing role between the team and driver moves them across (the
-// backend keeps team members and drivers apart, so they get a new id). A
-// driver made attendant gives up their queued deliveries. The real API ends
-// their sessions, so they log in again and land on their new home.
-export const updateTeamMember = (id, { name, phone, role }, { byId } = {}) =>
+// Stand-in: the API can't change roles or remove staff yet.
+export const updateTeamMember = (id, { name, email, phone, role }, { byId } = {}) =>
   simulateRequest(() => {
     const current = findPerson(id);
     checkTeamChange(current, { byId, role });
-    const leavesDriving = current.role === "driver" && role !== "driver";
-    if (leavesDriving) checkNotDelivering(current);
-    checkPhoneFree(phone, id);
-
     const before = takePerson(id);
     const keepId = (before.role === "driver") === (role === "driver");
-    const person = { ...before, id: keepId ? id : newPersonId(role), name: name.trim(), phone: phone.trim(), role };
+    const person = {
+      ...before,
+      id: keepId ? id : newPersonId(role),
+      name: name.trim(),
+      email: (email ?? before.email ?? "").trim(),
+      phone: (phone ?? before.phone ?? "").trim(),
+      role,
+    };
     storePerson(person);
-    if (leavesDriving) releaseQueuedDeliveries(id);
     changed();
     return copy(person);
   }, 400);
@@ -544,82 +1014,84 @@ export const removeTeamMember = (id, { byId } = {}) =>
   simulateRequest(() => {
     const current = findPerson(id);
     checkTeamChange(current, { byId, removing: true });
-    if (current.role === "driver") checkNotDelivering(current);
-
     const person = takePerson(id);
-    if (person.role === "driver") releaseQueuedDeliveries(id);
     changed();
     return copy(person);
   }, 400);
 
-// ── Riders ──────────────────────────────────────────────────────────────
+// ── Drivers ─────────────────────────────────────────────────────────────
+// The API has no driver list, online status or locations yet: a delivery
+// goes to whichever driver taps "Picked up" (out-for-delivery). So the
+// dispatch panel has no drivers to show, and the driver app works from the
+// board: deliveries that are ready, and the ones this driver is carrying
+// (the board hides other drivers' deliveries once they've left).
 
-// A rider's queue, in the order they'll handle it.
-const QUEUE_ORDER = { "On the way": 0, "Ready for dispatch": 1, Pending: 2, Scheduled: 3 };
-const isToday = (iso) => new Date(iso).toDateString() === new Date().toDateString();
-const completedAt = (order) =>
-  order.history.findLast((step) => step.status === "Completed")?.at;
+export const fetchRiders = async () => [];
 
-const riderOrders = (riderId) => db.orders.filter((order) => order.riderId === riderId);
+// Drivers' online switch lives on this device for now.
+const driverOnline = new Map();
+const deliveredToday = new Map();
 
-const withRiderStatus = (rider) => {
-  const orders = riderOrders(rider.id);
-  const carrying = orders.some((order) => order.status === "On the way");
-  return {
-    ...rider,
-    status: !rider.online ? "Offline" : carrying ? "On the way" : "Available",
-    deliveredToday: orders.filter(
-      (order) => order.status === "Completed" && isToday(completedAt(order)),
-    ).length,
-  };
+const QUEUE_ORDER = { "On the way": 0, "Ready for dispatch": 1 };
+
+// Everything the driver app shows for the signed-in driver:
+//   rider     { id, name, online, status, deliveredToday }
+//   current   the delivery to work on now (on the way, else the first one
+//             ready at the kitchen), or null
+//   next      the rest, soonest first
+export const fetchRiderDay = async (driver) => {
+  startBoardPolling();
+  const orders = await loadBoard();
+  const queue = orders
+    .filter((order) => order.type === "delivery" && order.status in QUEUE_ORDER)
+    .sort(
+      (a, b) =>
+        QUEUE_ORDER[a.status] - QUEUE_ORDER[b.status] || Date.parse(a.placedAt) - Date.parse(b.placedAt),
+    );
+  const current = queue[0] ?? null;
+  const online = driverOnline.get(driver.id) ?? true;
+  return copy({
+    rider: {
+      id: driver.id,
+      name: driver.name,
+      online,
+      status: !online ? "Offline" : current?.status === "On the way" ? "On the way" : "Available",
+      deliveredToday: deliveredToday.get(driver.id) ?? 0,
+    },
+    current,
+    next: queue.slice(1),
+  });
 };
 
-export const fetchRiders = () => simulateRequest(() => copy(db.riders.map(withRiderStatus)));
+export const setRiderOnline = async (riderId, online) => {
+  driverOnline.set(riderId, online);
+  changed();
+  return { id: riderId, online };
+};
 
-// Everything the rider app shows for one rider:
-//   rider          with status and deliveredToday
-//   current        the delivery to work on now (on the way, else the first
-//                  one ready at the kitchen), or null
-//   next           the rest of their queue, soonest first
-export const fetchRiderDay = (riderId) =>
-  simulateRequest(() => {
-    const rider = findOrThrow(db.riders, riderId, "Rider");
-    const orders = riderOrders(riderId);
-    const queue = orders
-      .filter((order) => order.status in QUEUE_ORDER)
-      .sort(
-        (a, b) =>
-          QUEUE_ORDER[a.status] - QUEUE_ORDER[b.status] ||
-          Date.parse(a.scheduledFor ?? a.placedAt) - Date.parse(b.scheduledFor ?? b.placedAt),
-      );
-    const current = ["On the way", "Ready for dispatch"].includes(queue[0]?.status)
-      ? queue[0]
-      : null;
-    return copy({
-      rider: withRiderStatus(rider),
-      current,
-      next: current ? queue.slice(1) : queue,
-    });
-  });
+// Reasons a driver can give for "Couldn't deliver". Staff see the reason;
+// the customer gets the API's fixed message.
+export const DELIVERY_FAILED_REASONS = [
+  "Customer not answering",
+  "Wrong or unclear address",
+  "Customer refused the order",
+  "Bike or road problem",
+];
 
-export const setRiderOnline = (riderId, online) =>
-  simulateRequest(() => {
-    const rider = findOrThrow(db.riders, riderId, "Rider");
-    rider.online = online;
-    changed();
-    return copy(withRiderStatus(rider));
-  }, 300);
+/** The driver couldn't deliver an order they're carrying (delivery-failed). */
+export const markDeliveryFailed = (orderId, reason) => move(orderId, "delivery-failed", { reason });
 
-const digits = (phone) => phone.replace(/\D/g, "");
+/** Counts a delivery this driver finished on this device. */
+export const markDelivered = async (driverId, orderId) => {
+  const order = await updateOrderStatus(orderId, "Completed");
+  deliveredToday.set(driverId, (deliveredToday.get(driverId) ?? 0) + 1);
+  return order;
+};
 
-// ── Live driver locations ───────────────────────────────────────────────
+// ── Stand-in: live driver locations ─────────────────────────────────────
+// Sample positions for the sample drivers on Team & roles' map pages.
 
-// Each driver's last GPS fix: { riderId, lat, lng, at }. The real driver
-// app sends its position every few seconds; until then this stand-in moves
-// a driver who is on the way a little towards the drop-off, keeps available
-// drivers at the kitchen, and lets an offline driver's fix go stale.
 const LOCATION_TICK_MS = 3000;
-const STEP = 0.06; // share of the remaining distance covered per tick
 
 const minutesAgoIso = (minutes) => new Date(Date.now() - minutes * 60000).toISOString();
 
@@ -630,48 +1102,24 @@ const fixes = Object.fromEntries(
   ]),
 );
 
-const moveFixes = () => {
-  const now = new Date().toISOString();
-  db.riders.forEach((rider) => {
-    const fix = fixes[rider.id] ?? { riderId: rider.id, lat: KITCHEN.lat, lng: KITCHEN.lng, at: now };
-    fixes[rider.id] = fix;
-    if (!rider.online) return; // no signal: the last fix stays and ages
-    const carrying = db.orders.find((o) => o.riderId === rider.id && o.status === "On the way");
-    const target = carrying?.dropOff ?? KITCHEN;
-    fix.lat += (target.lat - fix.lat) * STEP;
-    fix.lng += (target.lng - fix.lng) * STEP;
-    fix.at = now;
-  });
-};
-
 const locationWatchers = new Set();
-let locationTimer = null;
 
 // Calls `onUpdate(fixes)` straight away and then whenever positions change.
-// Returns a function that stops watching. Works offline too: the map keeps
-// the last fixes it got.
+// Returns a function that stops watching. With no live drivers from the
+// API, nothing moves.
 export const watchRiderLocations = (onUpdate) => {
   locationWatchers.add(onUpdate);
   onUpdate(copy(Object.values(fixes)));
-  if (!locationTimer) {
-    locationTimer = setInterval(() => {
-      moveFixes();
-      const snapshot = Object.values(fixes);
-      locationWatchers.forEach((watcher) => watcher(copy(snapshot)));
-    }, LOCATION_TICK_MS);
-  }
+  const timer = setInterval(() => onUpdate(copy(Object.values(fixes))), LOCATION_TICK_MS * 10);
   return () => {
     locationWatchers.delete(onUpdate);
-    if (locationWatchers.size === 0) {
-      clearInterval(locationTimer);
-      locationTimer = null;
-    }
+    clearInterval(timer);
   };
 };
 
-// ── Sales analytics ─────────────────────────────────────────────────────
-// Sample history for now (src/data/sales.js). The real API takes the same
-// arguments and sends the same report (see lib/salesReport.js).
+// ── Stand-in: sales analytics ───────────────────────────────────────────
+// The API has one day's totals (fetchDailyReport), not sales over a range
+// or by product. Sample history for now (src/data/sales.js).
 
 // A custom range is up to 31 days, inside the history we keep.
 export const MAX_CUSTOM_DAYS = 31;
@@ -703,15 +1151,12 @@ const salesFor = (params) => {
 };
 
 // params: { range: "today" | "7d" | "30d" | "custom", from, to }
-// from/to ("2026-11-21", both days included) for "custom" only.
 export const fetchSalesReport = (params) =>
   simulateRequest(() => {
     const { period, orders, previousOrders } = salesFor(params);
     return buildSalesReport(period, orders, previousOrders);
   });
 
-// Everything the export file needs: the report plus one row per order.
-// Takes longer than the report, like a real export.
 export const fetchSalesExport = (params) =>
   simulateRequest(() => {
     const { period, orders, previousOrders } = salesFor(params);

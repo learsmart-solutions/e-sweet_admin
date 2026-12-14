@@ -7,7 +7,7 @@ import Toast from "../../components/ui/Toast";
 import useRequest from "../../hooks/useRequest";
 import useOnlineStatus from "../../hooks/useOnlineStatus";
 import { AlreadyReadyError, fetchOrders, markOrderReady } from "../../lib/api";
-import { OfflineError } from "../../lib/request";
+import { ApiError, OfflineError } from "../../lib/request";
 import { formatDay, formatWaiting } from "../../lib/format";
 import { inKitchen } from "../../lib/kitchen";
 import wifiOffIcon from "../../assets/icons/wifi-off.svg";
@@ -239,7 +239,9 @@ const KitchenOrders = () => {
             ? error.cancelled
               ? cancelledMessage(order.code, error.cancelReason)
               : `${order.code} was already moved on by the attendant.`
-            : "Something went wrong. Nothing was changed; try again.",
+            : error instanceof ApiError && error.status < 500
+              ? error.message
+              : "Something went wrong. Nothing was changed; try again.",
         "error",
       );
     } finally {
