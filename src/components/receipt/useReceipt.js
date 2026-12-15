@@ -14,7 +14,9 @@ const LOADING = { status: "loading", receipt: null, error: null };
 
 const messageFor = (error) => {
   if (error instanceof OfflineError) return "You're offline. Connect to the internet to load the receipt.";
-  if (error?.status === 404) return "There's no receipt for this order: it hasn't been paid.";
+  // The API answers 404 for an order never paid, but board orders are all
+  // paid, so here it usually means the API doesn't have receipts yet.
+  if (error?.status === 404) return "Couldn't find a receipt for this order. Try again in a moment.";
   return error?.message || "Couldn't load the receipt.";
 };
 
