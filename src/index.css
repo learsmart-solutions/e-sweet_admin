@@ -1,4 +1,4 @@
-@import url("https://fonts.googleapis.com/css2?family=Archivo:wght@600;700;800;900&family=Baloo+2:wght@700;800&family=DM+Sans:wght@400;500;600;700&display=swap");
+@import url("https://fonts.googleapis.com/css2?family=Archivo:wght@600;700;800;900&family=Baloo+2:wght@700;800&family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&display=swap");
 
 @import "tailwindcss";
 
@@ -8,6 +8,7 @@
   --font-sans: "DM Sans", ui-sans-serif, system-ui, sans-serif;
   --font-display: "Archivo", ui-sans-serif, system-ui, sans-serif;
   --font-logo: "Baloo 2", "DM Sans", sans-serif;
+  --font-mono: "DM Mono", ui-monospace, "Courier New", monospace;
 
   --color-cream: #fff4e2;
   --color-cream-light: #fffbf3;
@@ -30,6 +31,22 @@
 }
 .live-map .leaflet-tile-pane {
   filter: sepia(0.22) saturate(0.85) brightness(1.02);
+}
+
+/* Printing a receipt (lib/print.js): only the copy put in .print-host goes
+   to the printer, in full colour for the digital one. */
+.print-host {
+  display: none;
+}
+@media print {
+  body > :not(.print-host) {
+    display: none !important;
+  }
+  .print-host {
+    display: block;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
 }
 
 /* Toast slides up a little as it appears (components/ui/Toast). */
