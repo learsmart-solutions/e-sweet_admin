@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 import SidePanel, { PanelLabel, PanelSection } from "../../components/ui/SidePanel";
 import StatusPill from "../../components/ui/StatusPill";
 import { buttonStyles } from "../../components/buttonStyles";
@@ -9,6 +9,7 @@ import mapPinIcon from "../../assets/icons/map-pin.svg";
 import utensilsIcon from "../../assets/icons/utensils.svg";
 import printerIcon from "../../assets/icons/printer.svg";
 import KitchenWaiting from "./KitchenWaiting";
+import ReceiptDialog from "../../components/receipt/ReceiptDialog";
 import {
   cancellable,
   inKitchen,
@@ -55,9 +56,14 @@ const MoneyRow = ({ label, amount }) => (
   </div>
 );
 
+// Receipts come from GET /kitchen/orders/{code}/receipt, which only admins
+// and attendants may read.
+const RECEIPT_ROLES = new Set(["admin", "attendant"]);
+
 const OrderDetailPanel = ({ order, rider, role, disabled, onClose, onStep, onCancel }) => {
   const step = order ? nextStep(order) : null;
   const delivery = order && isDelivery(order);
+  const [receiptFor, setReceiptFor] = useState(null); // { id, code }
 
   return (
     <SidePanel
@@ -81,15 +87,16 @@ const OrderDetailPanel = ({ order, rider, role, disabled, onClose, onStep, onCan
       footer={
         order && (
           <>
-            <button
-              type="button"
-              disabled
-              title="The 80 mm receipt is its own screen and isn't built yet"
-              className={`${buttonStyles.ghost} w-full py-3.5 text-[15px]`}
-            >
-              <img src={printerIcon} alt="" width="16" height="16" />
-              Print receipt (80 mm)
-            </button>
+            {RECEIPT_ROLES.has(role) && (
+              <button
+                type="button"
+                onClick={() => setReceiptFor({ id: order.id, code: order.code })}
+                className={`${buttonStyles.ghost} w-full py-3.5 text-[15px]`}
+              >
+                <img src={printerIcon} alt="" width="16" height="16" />
+                Print receipt (80 mm)
+              </button>
+            )}
             {inKitchen(order) && <KitchenWaiting />}
             {step && (
               <button
@@ -240,6 +247,12 @@ const OrderDetailPanel = ({ order, rider, role, disabled, onClose, onStep, onCan
           </ol>
         </>
       )}
+
+      <ReceiptDialog
+        orderId={receiptFor?.id}
+        orderCode={receiptFor?.code}
+        onClose={() => setReceiptFor(null)}
+      />
     </SidePanel>
   );
 };

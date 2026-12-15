@@ -3,6 +3,7 @@ import { Link } from "../../lib/router";
 import { buttonStyles } from "../../components/buttonStyles";
 import { formatNaira } from "../../lib/format";
 import CounterModal from "./CounterModal";
+import CounterReceiptStatus from "../../components/receipt/CounterReceiptStatus";
 import { KITCHEN_MINUTES, orderSummary, paymentLabel } from "./counterRules";
 
 // Figma "Admin · Pickup counter · Order sent" (699:18473): the number to
@@ -58,7 +59,7 @@ const OrderSentDialog = ({ order, printReceipt, onNewOrder }) => {
           {cash && <Row label="Change given">{formatNaira(order.change ?? 0)}</Row>}
           <Row label="Order">{orderSummary(order.items)}</Row>
           <Row label="Receipt">
-            {printReceipt ? "Printer not set up yet" : "Not printed"}
+            <CounterReceiptStatus key={order.id} orderId={order.id} printNow={printReceipt} />
           </Row>
         </dl>
 

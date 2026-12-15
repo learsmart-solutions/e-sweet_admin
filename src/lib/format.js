@@ -6,6 +6,9 @@ const naira = new Intl.NumberFormat("en-NG", { maximumFractionDigits: 0 });
 // 9700 → "₦9,700"
 export const formatNaira = (amount) => `₦${naira.format(amount)}`;
 
+// 9700 → "9,700" (the thermal receipt prints item prices without ₦)
+export const formatAmount = (amount) => naira.format(amount);
+
 // Minutes since `isoTime`, as shown on order cards: "Just now", "4 min",
 // "1 h 05".
 export const formatWaiting = (isoTime, now = Date.now()) => {

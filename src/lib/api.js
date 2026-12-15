@@ -22,6 +22,7 @@ import { buildSalesReport, exportRows, parseDay, periodFor } from "./salesReport
 //   Orders, kitchen, driver app   GET /kitchen/orders (polled) and the
 //                                 moves under /kitchen/orders/{code}/…
 //   Pickup counter                /counter/orders, confirm-payment
+//   Receipts                      /kitchen/orders/{code}/receipt
 //   Menu and stock                /admin/menu (admins), /menu (everyone else)
 //   Store settings                /admin/store
 //   Team invites                  POST /staff/invites
@@ -660,6 +661,74 @@ export const fetchCounterTotals = async (date = lagosToday()) => {
     byChannel: totals.byChannel.map((row) => ({ ...row, total: nairaFromKobo(row.totalKobo) })),
     byStaff: totals.byStaff.map((row) => ({ ...row, total: nairaFromKobo(row.totalKobo) })),
   };
+};
+
+// ── Receipts ────────────────────────────────────────────────────────────
+//
+// GET /kitchen/orders/{code}/receipt (admin and attendant): any paid order,
+// web or walk-in, with the prices it was placed at, how it was paid and who
+// served it. The board has no money, so this is the only place a web
+// order's prices come from. A receipt:
+//   { id, code, type, walkIn, status, cancelled, date, callNumber,
+//     customer: { name, phone }, address, landmark, note, servedBy,
+//     items: [{ id, qty, name, unitPrice, lineTotal, image }],
+//     subtotal, packCount, packPrice, packs, deliveryFee, discount, total,
+//     payment: { online, channel, reference, cardLast4, cashReceived, change } }
+
+const CANCELLED = new Set(["cancelled", "rejected", "delivery_failed"]);
+
+const toReceipt = (raw) => {
+  const images = new Map((menuCache ?? []).map((dish) => [dish.id, dish.image]));
+  const total = nairaFromKobo(raw.totalKobo);
+  const cashReceived =
+    raw.payment?.amountReceivedKobo != null ? nairaFromKobo(raw.payment.amountReceivedKobo) : null;
+  return {
+    id: raw.code,
+    code: `#${raw.code}`,
+    type: raw.fulfilmentType,
+    walkIn: raw.source === "walk_in_counter",
+    status: raw.status,
+    cancelled: CANCELLED.has(raw.status),
+    date: raw.paidAt ?? raw.placedAt,
+    callNumber: raw.callNumber,
+    customer: { name: raw.customerName ?? "", phone: raw.phone ?? "" },
+    address: formatAddress(raw.address),
+    landmark: raw.address?.directions ?? "",
+    note: raw.kitchenNote ?? "",
+    servedBy: raw.servedBy?.name ?? null,
+    items: raw.items.map((item, index) => ({
+      id: `${raw.code}-${index}`,
+      qty: item.quantity,
+      name: item.name,
+      unitPrice: nairaFromKobo(item.unitPriceKobo),
+      lineTotal: nairaFromKobo(item.lineTotalKobo),
+      image: images.get(item.menuItemId) ?? null,
+    })),
+    subtotal: nairaFromKobo(raw.subtotalKobo),
+    packCount: raw.packCount,
+    packPrice: nairaFromKobo(raw.packUnitFeeKobo),
+    packs: nairaFromKobo(raw.packFeeKobo),
+    deliveryFee: nairaFromKobo(raw.deliveryFeeKobo),
+    discount: nairaFromKobo(raw.discountKobo),
+    total,
+    payment: raw.payment && {
+      online: raw.payment.provider === "paystack",
+      channel: raw.payment.channel,
+      reference: raw.payment.reference,
+      cardLast4: raw.payment.cardLast4,
+      cashReceived,
+      change: cashReceived != null ? Math.max(0, cashReceived - total) : null,
+    },
+  };
+};
+
+/** The receipt for a paid order, by its id ("ES-123456"). */
+export const fetchReceipt = async (id) => {
+  const raw = await apiRequest(`/kitchen/orders/${encodeURIComponent(id)}/receipt`);
+  // Dish pictures for the digital receipt come from the menu; without it
+  // the receipt still works, just with plain tiles.
+  if (!menuCache) await fetchMenu().catch(() => {});
+  return toReceipt(raw);
 };
 
 // ── Menu ────────────────────────────────────────────────────────────────
