@@ -69,7 +69,7 @@ const MemberDialog = ({ member, lockRole, lockReason, canRemove, busy, error, on
         aria-labelledby={titleId}
         noValidate
         onSubmit={submit}
-        className="relative flex max-h-[calc(100svh-32px)] w-full max-w-[520px] flex-col gap-4 overflow-y-auto rounded-[24px] bg-cream-light p-6 shadow-[0_24px_48px_rgba(21,19,18,0.25)]"
+        className="relative flex max-h-[calc(100vh-32px)] w-full max-w-[520px] flex-col gap-4 overflow-y-auto rounded-[24px] bg-cream-light p-6 shadow-[0_24px_48px_rgba(21,19,18,0.25)] supports-[height:100svh]:max-h-[calc(100svh-32px)]"
       >
         <div className="flex items-center gap-3">
           <h2 id={titleId} className="flex-1 font-display text-2xl font-extrabold">
