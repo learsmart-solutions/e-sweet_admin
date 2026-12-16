@@ -1,6 +1,6 @@
 import React from "react";
 import monoMark from "../../assets/logo-mark-mono.svg";
-import { formatAmount, formatNaira } from "../../lib/format";
+import { formatAmount, formatAmountKobo, formatNaira } from "../../lib/format";
 import {
   STORE,
   customerLine,
@@ -9,6 +9,7 @@ import {
   paymentLine,
   qrLink,
   rowAmount,
+  serviceFee,
   shortName,
   siteHost,
   statusLine,
@@ -33,6 +34,7 @@ const ThermalReceipt = ({ receipt, ref }) => {
   const delivery = receipt.type === "delivery";
   const { payment } = receipt;
   const cash = payment && !payment.online && payment.channel === "cash";
+  const fee = serviceFee(receipt);
 
   return (
     <div
@@ -90,6 +92,7 @@ const ThermalReceipt = ({ receipt, ref }) => {
       </div>
 
       <Row label="Payment">{paymentLine(receipt)}</Row>
+      {fee && <Row label="Service fee">{formatAmountKobo(fee)}</Row>}
       {cash && payment.cashReceived != null && (
         <>
           <Row label="Cash received">{formatAmount(payment.cashReceived)}</Row>
