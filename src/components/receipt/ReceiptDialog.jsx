@@ -1,8 +1,8 @@
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import CounterModal from "../../pages/counter/CounterModal";
 import Segmented from "../../pages/analytics/Segmented";
 import { buttonStyles } from "../buttonStyles";
-import { printElement } from "../../lib/print";
+import { printElement, releasePrint } from "../../lib/print";
 import { receiptText } from "../../lib/receipt";
 import printerIcon from "../../assets/icons/printer.svg";
 import downloadIcon from "../../assets/icons/download.svg";
@@ -34,6 +34,10 @@ const ReceiptDialog = ({ orderId, orderCode, onClose }) => {
   const [printing, setPrinting] = useState(false);
   const thermalRef = useRef(null);
   const digitalRef = useRef(null);
+
+  // The printed copy stays until this receipt closes (lib/print.js: on a
+  // tablet the preview is drawn after window.print() returns).
+  useEffect(() => releasePrint, [orderId]);
 
   const print = async (ref, widthMm) => {
     if (!ref.current || printing) return;
