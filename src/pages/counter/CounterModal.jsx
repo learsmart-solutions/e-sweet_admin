@@ -16,15 +16,22 @@ const CounterModal = ({ open, onClose, header, footer, width = 560, children, in
 
   if (!open) return null;
 
+  // The box is capped at the screen's height so its body scrolls and the
+  // footer (Print, Pay) stays in view. The cap is in vh first: a browser
+  // without svh (iPad Safari before iOS 15.4, older Android Chrome) would
+  // otherwise drop it, and a long receipt pushed Print off the screen. If
+  // the box is still taller than the screen, the backdrop scrolls instead
+  // (m-auto centres the box when it fits and lets it start at the top when
+  // it doesn't), so every button can be reached.
   return (
-    <div className="fixed inset-0 z-[60] grid place-items-center p-4">
+    <div className="fixed inset-0 z-[60] grid overflow-y-auto overscroll-contain p-4">
       <button
         type="button"
         aria-label="Close"
         tabIndex={-1}
         onClick={onClose}
         disabled={!onClose}
-        className="absolute inset-0 cursor-default bg-ink/50"
+        className="fixed inset-0 cursor-default bg-ink/50"
       />
       <section
         ref={boxRef}
@@ -32,7 +39,7 @@ const CounterModal = ({ open, onClose, header, footer, width = 560, children, in
         aria-modal="true"
         aria-labelledby={titleId}
         style={{ maxWidth: width }}
-        className="relative flex max-h-[calc(100svh-32px)] w-full flex-col rounded-[24px] bg-cream-light shadow-[0_24px_48px_rgba(21,19,18,0.25)]"
+        className="relative m-auto flex max-h-[calc(100vh-32px)] w-full flex-col rounded-[24px] bg-cream-light shadow-[0_24px_48px_rgba(21,19,18,0.25)] supports-[height:100svh]:max-h-[calc(100svh-32px)]"
       >
         {header && (
           <header className="flex items-center gap-3 px-5 pt-5 sm:px-6">
