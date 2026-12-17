@@ -1,4 +1,4 @@
-import { formatAmountKobo, formatNaira } from "./format";
+import { formatNaira } from "./format";
 
 // What the two receipts (Figma "Part 4 · Receipts", 619:16363 and
 // 619:16819) say, from a receipt as lib/api.js fetchReceipt returns it.
@@ -120,9 +120,10 @@ export const moneyRows = (receipt, { long = false } = {}) =>
     receipt.discount > 0 && { label: "Discount", amount: receipt.discount, minus: true },
   ].filter(Boolean);
 
-// "Service fee": what Paystack kept from an online payment, or null. It
-// isn't added to the total (the customer paid the total), so both receipts
-// show it under the total, with how it was paid.
+// "Service fee": what Paystack kept from an online payment, or null. It's
+// e'sweet's cost, not the customer's, so only staff see it: on screen,
+// under the total, with how it was paid. Printing and the PDF leave it out
+// (data-staff-only, lib/print), and so does the WhatsApp text.
 export const serviceFee = (receipt) => {
   const fees = receipt.payment?.online ? receipt.payment.fees : null;
   return fees > 0 ? fees : null;
@@ -143,7 +144,6 @@ export const receiptText = (receipt) =>
     ...moneyRows(receipt, { long: true }).map((row) => `${row.label}: ${rowAmount(row)}`),
     `*${receipt.cancelled ? "Total" : "Total paid"}: ${formatNaira(receipt.total)}*`,
     paymentSummary(receipt),
-    ...(serviceFee(receipt) ? [`Service fee: ₦${formatAmountKobo(serviceFee(receipt))}`] : []),
     "",
     "Your belle go thank you!",
     `Questions? WhatsApp us ${STORE.whatsappHours} on ${STORE.phone}.`,

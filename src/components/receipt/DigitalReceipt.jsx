@@ -110,8 +110,9 @@ const DigitalReceipt = ({ receipt, ref }) => {
           <span className="flex-1">Payment</span>
           <span className="text-right font-semibold">{paymentSummary(receipt)}</span>
         </div>
+        {/* On screen for staff only: the PDF leaves it out (lib/print). */}
         {serviceFee(receipt) && (
-          <div className="-mt-2.5 flex gap-2 text-[12px] text-muted">
+          <div data-staff-only="" className="-mt-2.5 flex gap-2 text-[12px] text-muted">
             <span className="flex-1">Service fee</span>
             <span className="text-right font-semibold">₦{formatAmountKobo(serviceFee(receipt))}</span>
           </div>
