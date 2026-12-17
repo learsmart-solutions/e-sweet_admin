@@ -16,6 +16,24 @@
 
 const MM_PER_PX = 25.4 / 96;
 
+// Rows only staff should see (Paystack's fee on a receipt) carry
+// data-staff-only: the printed copy leaves them out, so they never reach
+// the customer's paper or PDF, and the page is cut that much shorter.
+const STAFF_ONLY = "[data-staff-only]";
+
+// The height a row takes in its flex column: its box, its margins and the
+// gap before the next row.
+const spaceOf = (node) => {
+  const style = getComputedStyle(node);
+  const gap = parseFloat(getComputedStyle(node.parentElement).rowGap) || 0;
+  return (
+    node.getBoundingClientRect().height +
+    (parseFloat(style.marginTop) || 0) +
+    (parseFloat(style.marginBottom) || 0) +
+    gap
+  );
+};
+
 // The .print-host and its @page rule, from the last print.
 let copy = null;
 // Resolves the last print's promise, if afterprint never came.
@@ -37,13 +55,17 @@ export const printElement = (element, { widthMm } = {}) => {
   releasePrint();
 
   const rect = element.getBoundingClientRect();
+  const staffOnly = [...element.querySelectorAll(STAFF_ONLY)];
+  const printedHeight = staffOnly.reduce((height, node) => height - spaceOf(node), rect.height);
   const width = widthMm ?? Math.ceil(rect.width * MM_PER_PX);
   // A little extra so rounding never spills a last line onto a second page.
-  const height = Math.ceil(rect.height * MM_PER_PX) + 2;
+  const height = Math.ceil(printedHeight * MM_PER_PX) + 2;
 
   const host = document.createElement("div");
   host.className = "print-host";
-  host.appendChild(element.cloneNode(true));
+  const printed = element.cloneNode(true);
+  printed.querySelectorAll(STAFF_ONLY).forEach((node) => node.remove());
+  host.appendChild(printed);
 
   const page = document.createElement("style");
   page.textContent = `@page { size: ${width}mm ${height}mm; margin: 0; }`;

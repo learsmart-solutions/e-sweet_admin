@@ -716,6 +716,9 @@ const toReceipt = (raw) => {
       channel: raw.payment.channel,
       reference: raw.payment.reference,
       cardLast4: raw.payment.cardLast4,
+      // Paystack's fee, kept from what reaches the shop; not part of the
+      // total. Null at the counter (and from an API without it).
+      fees: raw.payment.feesKobo != null ? nairaFromKobo(raw.payment.feesKobo) : null,
       cashReceived,
       change: cashReceived != null ? Math.max(0, cashReceived - total) : null,
     },

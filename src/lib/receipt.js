@@ -105,7 +105,9 @@ export const statusLine = (receipt) =>
   `${receipt.type === "delivery" ? "DELIVERY" : "PICKUP"} · ${receipt.cancelled ? "CANCELLED" : "PAID"}`;
 
 // The money rows both receipts share, in order. Rows that don't apply
-// (no packs, a pickup's delivery fee, no discount) are left out.
+// (no packs, no delivery fee, no discount) are left out. Delivery is free
+// for now (Store settings → Delivery fee ₦0), so its row only shows if a
+// fee is charged again.
 export const moneyRows = (receipt, { long = false } = {}) =>
   [
     { label: "Subtotal", amount: receipt.subtotal },
@@ -113,9 +115,19 @@ export const moneyRows = (receipt, { long = false } = {}) =>
       label: `${long ? "Take-away packs" : "Packs"} (${receipt.packCount} × ${formatNaira(receipt.packPrice)})`,
       amount: receipt.packs,
     },
-    receipt.type === "delivery" && { label: "Delivery fee", amount: receipt.deliveryFee },
+    receipt.type === "delivery" &&
+      receipt.deliveryFee > 0 && { label: "Delivery fee", amount: receipt.deliveryFee },
     receipt.discount > 0 && { label: "Discount", amount: receipt.discount, minus: true },
   ].filter(Boolean);
+
+// "Service fee": what Paystack kept from an online payment, or null. It's
+// e'sweet's cost, not the customer's, so only staff see it: on screen,
+// under the total, with how it was paid. Printing and the PDF leave it out
+// (data-staff-only, lib/print), and so does the WhatsApp text.
+export const serviceFee = (receipt) => {
+  const fees = receipt.payment?.online ? receipt.payment.fees : null;
+  return fees > 0 ? fees : null;
+};
 
 // A money row's amount: "₦600", or "−₦500" for a discount. `format` is
 // formatNaira, or formatAmount for the thermal receipt's plain figures.

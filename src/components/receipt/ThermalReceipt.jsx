@@ -1,6 +1,6 @@
 import React from "react";
 import monoMark from "../../assets/logo-mark-mono.svg";
-import { formatAmount, formatNaira } from "../../lib/format";
+import { formatAmount, formatAmountKobo, formatNaira } from "../../lib/format";
 import {
   STORE,
   customerLine,
@@ -9,6 +9,7 @@ import {
   paymentLine,
   qrLink,
   rowAmount,
+  serviceFee,
   shortName,
   siteHost,
   statusLine,
@@ -22,8 +23,8 @@ import QrCode from "./QrCode";
 
 const Divider = () => <hr className="my-0 w-full border-0 border-t-[1.5px] border-dashed border-ink" />;
 
-const Row = ({ label, children, strong = false }) => (
-  <div className={`flex w-full items-start gap-2 text-[12px] ${strong ? "font-medium" : ""}`}>
+const Row = ({ label, children, strong = false, ...props }) => (
+  <div {...props} className={`flex w-full items-start gap-2 text-[12px] ${strong ? "font-medium" : ""}`}>
     <span className="min-w-0 flex-1">{label}</span>
     <span className="shrink-0 text-right whitespace-nowrap">{children}</span>
   </div>
@@ -33,6 +34,7 @@ const ThermalReceipt = ({ receipt, ref }) => {
   const delivery = receipt.type === "delivery";
   const { payment } = receipt;
   const cash = payment && !payment.online && payment.channel === "cash";
+  const fee = serviceFee(receipt);
 
   return (
     <div
@@ -90,6 +92,12 @@ const ThermalReceipt = ({ receipt, ref }) => {
       </div>
 
       <Row label="Payment">{paymentLine(receipt)}</Row>
+      {/* On screen for staff only: printing leaves it out (lib/print). */}
+      {fee && (
+        <Row label="Service fee" data-staff-only="">
+          {formatAmountKobo(fee)}
+        </Row>
+      )}
       {cash && payment.cashReceived != null && (
         <>
           <Row label="Cash received">{formatAmount(payment.cashReceived)}</Row>
