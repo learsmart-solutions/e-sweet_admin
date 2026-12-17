@@ -22,9 +22,8 @@
     // opening any path that isn't a file gets index.html.
     "not_found_handling": "single-page-application"
   },
-  // The e'sweet API (worker/index.js forwards /api/* to it). Staging for now;
-  // switch to "e-sweet-api-production" when the admin app goes live.
-  "services": [{ "binding": "API", "service": "e-sweet-api-staging" }],
+  // The e'sweet API (worker/index.js forwards /api/* to it): production.
+  "services": [{ "binding": "API", "service": "e-sweet-api-production" }],
   // Settings for Worker Previews, used by `wrangler preview`. Previews don't
   // get service bindings automatically, so the API binding is repeated here;
   // previews always use the staging API.
