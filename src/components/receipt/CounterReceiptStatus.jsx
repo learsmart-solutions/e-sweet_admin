@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { printElement } from "../../lib/print";
+import { printElement, releasePrint } from "../../lib/print";
 import ThermalReceipt from "./ThermalReceipt";
 import useReceipt from "./useReceipt";
 
@@ -16,6 +16,9 @@ const CounterReceiptStatus = ({ orderId, printNow }) => {
   const { status, receipt, retry } = useReceipt(wanted ? orderId : null);
   const [printState, setPrintState] = useState("waiting"); // waiting | printing | printed
   const receiptRef = useRef(null);
+
+  // The printed copy stays until this order's box goes (lib/print.js).
+  useEffect(() => releasePrint, [orderId]);
 
   useEffect(() => {
     if (status !== "ready" || printState !== "waiting" || !receiptRef.current) return;
