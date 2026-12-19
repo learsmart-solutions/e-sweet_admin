@@ -14,8 +14,36 @@ import { needsPack } from "../../lib/packs";
 // Matches the 25 min average pickup customers are told on the site.
 export const KITCHEN_MINUTES = 25;
 
-// Figma "Plate options": "Sides · Pick up to 3".
+// Figma "Plate options": "Sides · Pick up to 3". The live menu sets its own
+// limits on each group (the owner's, on Menu and stock); this is only for
+// sample dishes that carry none.
 export const MAX_SIDES = 3;
+
+// How many proteins and sides a plate of this dish needs and allows, from
+// the menu's groups: { min, max } with max null for no limit.
+export const proteinRule = (dish) =>
+  dish.proteinRule ?? { min: dish.proteins?.length ? 1 : 0, max: null };
+export const sideRule = (dish) => dish.sideRule ?? { min: 0, max: MAX_SIDES };
+
+// "Required · pick 1", "Required · pick at least 1", "Pick up to 3".
+export const ruleText = ({ min, max }) => {
+  if (min > 0) {
+    if (max === min) return `Required · pick ${min}`;
+    if (max === null) return `Required · pick at least ${min}`;
+    return `Required · pick ${min}–${max}`;
+  }
+  return max === null ? "Pick any" : `Pick up to ${max}`;
+};
+
+// A tap on a choice: pick it, or take it off. With one allowed (max 1) a
+// tap swaps the pick, like a radio button; when the plate is full the tap
+// does nothing.
+export const togglePick = (picked, id, { max }) => {
+  if (picked.includes(id)) return picked.filter((entry) => entry !== id);
+  if (max === 1) return [id];
+  if (max !== null && picked.length >= max) return picked;
+  return [...picked, id];
+};
 
 export const PAYMENT_METHODS = [
   { id: "cash", label: "Cash" },
@@ -64,13 +92,14 @@ export const plateSummary = (dish, plate) => {
   const parts = [];
   if (proteins.length) parts.push(proteins.join(", "));
   if (sides.length) parts.push(sides.join(", "));
-  if (!parts.length) return dish.proteins?.length ? "Pick a protein" : "No sides added";
+  if (!parts.length) return proteinRule(dish).min > 0 ? "Pick a protein" : "No sides added";
   return parts.join(" · ");
 };
 
-// A plate is ready to add once at least one protein is picked.
+// A plate is ready to add once it has the picks its groups require.
 export const plateComplete = (dish, plate) =>
-  !dish.proteins?.length || plate.proteinIds.length > 0;
+  pickedProteins(dish, plate).length >= proteinRule(dish).min &&
+  pickedSides(dish, plate).length >= sideRule(dish).min;
 
 export const linePrice = (dish, line) =>
   line.kind === "plate" ? platePrice(dish, line) : dish.price * line.qty;
@@ -107,14 +136,26 @@ export const plateLabels = (lines) => {
   return labels;
 };
 
-// What the kitchen gets: one item per plate, one per counted dish.
+// What the kitchen gets: one item per plate, one per counted dish. A plate
+// carries its picks' ids and its note, which the API keeps on the line.
 export const ticketItems = (lines, dishById) =>
   lines
     .map((line) => {
       const dish = dishById[line.dishId];
       if (!dish) return null;
       return line.kind === "plate"
-        ? { menuItemId: dish.id, qty: 1, name: dish.name, options: plateSummary(dish, line), price: platePrice(dish, line) }
+        ? {
+            menuItemId: dish.id,
+            qty: 1,
+            name: dish.name,
+            options: plateSummary(dish, line),
+            optionIds: [
+              ...pickedProteins(dish, line).map((option) => option.id),
+              ...pickedSides(dish, line).map((option) => option.id),
+            ],
+            note: line.note?.trim() ?? "",
+            price: platePrice(dish, line),
+          }
         : { menuItemId: dish.id, qty: line.qty, name: dish.name, options: "", price: dish.price * line.qty };
     })
     .filter(Boolean);

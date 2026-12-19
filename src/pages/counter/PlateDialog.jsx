@@ -5,12 +5,15 @@ import plusIcon from "../../assets/icons/plus.svg";
 import utensilsIcon from "../../assets/icons/utensils.svg";
 import CounterModal from "./CounterModal";
 import {
-  MAX_SIDES,
   emptyPlate,
   isAvailable,
   plateComplete,
   platePrice,
   plateSummary,
+  proteinRule,
+  ruleText,
+  sideRule,
+  togglePick,
 } from "./counterRules";
 
 // Figma "Admin · Pickup counter · Plate options" (708:18930, 708:19138).
@@ -58,27 +61,20 @@ const PlateDialog = ({ dish, initialPlates, startAt, editingExisting, onSave, on
   const plate = plates[active];
   const proteins = dish.proteins ?? [];
   const sides = dish.extras ?? [];
+  // How many of each the menu needs and allows (max 1: picking swaps).
+  const proteinLimits = proteinRule(dish);
+  const sideLimits = sideRule(dish);
   const allComplete = plates.every((p) => plateComplete(dish, p));
   const total = plates.reduce((sum, p) => sum + platePrice(dish, p), 0);
 
   const updatePlate = (patch) =>
     setPlates((current) => current.map((p, i) => (i === active ? { ...p, ...patch } : p)));
 
-  // Proteins are checkboxes: a plate can have more than one.
-  const toggleProtein = (proteinId) => {
-    const has = plate.proteinIds.includes(proteinId);
-    updatePlate({
-      proteinIds: has
-        ? plate.proteinIds.filter((id) => id !== proteinId)
-        : [...plate.proteinIds, proteinId],
-    });
-  };
+  const toggleProtein = (proteinId) =>
+    updatePlate({ proteinIds: togglePick(plate.proteinIds, proteinId, proteinLimits) });
 
-  const toggleSide = (sideId) => {
-    const has = plate.sideIds.includes(sideId);
-    if (!has && plate.sideIds.length >= MAX_SIDES) return;
-    updatePlate({ sideIds: has ? plate.sideIds.filter((id) => id !== sideId) : [...plate.sideIds, sideId] });
-  };
+  const toggleSide = (sideId) =>
+    updatePlate({ sideIds: togglePick(plate.sideIds, sideId, sideLimits) });
 
   const addPlate = () => {
     setPlates((current) => [...current, emptyPlate()]);
@@ -236,22 +232,35 @@ const PlateDialog = ({ dish, initialPlates, startAt, editingExisting, onSave, on
           <fieldset className="flex flex-col gap-2">
             <legend className="mb-2 flex w-full items-center justify-between">
               <span className="font-display text-base font-extrabold">Protein</span>
-              <span className="rounded-full bg-tomato px-2 py-0.5 text-[11px] font-bold text-cream-light">
-                Required · pick at least 1
+              <span
+                className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
+                  proteinLimits.min > 0 ? "bg-tomato text-cream-light" : "bg-sand"
+                }`}
+              >
+                {ruleText(proteinLimits)}
               </span>
             </legend>
-            {proteins.map((protein) => (
-              <OptionRow
-                key={protein.id}
-                type="checkbox"
-                label={protein.name}
-                price={protein.price}
-                checked={plate.proteinIds.includes(protein.id)}
-                disabled={!isAvailable(protein)}
-                soldOut={!isAvailable(protein)}
-                onChange={() => toggleProtein(protein.id)}
-              />
-            ))}
+            {proteins.map((protein) => {
+              const checked = plate.proteinIds.includes(protein.id);
+              // With one allowed a tap swaps the pick, so nothing is "full".
+              const full =
+                !checked &&
+                proteinLimits.max !== null &&
+                proteinLimits.max > 1 &&
+                plate.proteinIds.length >= proteinLimits.max;
+              return (
+                <OptionRow
+                  key={protein.id}
+                  type="checkbox"
+                  label={protein.name}
+                  price={protein.price}
+                  checked={checked}
+                  disabled={!isAvailable(protein) || full}
+                  soldOut={!isAvailable(protein)}
+                  onChange={() => toggleProtein(protein.id)}
+                />
+              );
+            })}
           </fieldset>
         )}
 
@@ -259,13 +268,21 @@ const PlateDialog = ({ dish, initialPlates, startAt, editingExisting, onSave, on
           <fieldset className={`flex flex-col gap-2 ${proteins.length ? "" : "sm:col-span-2"}`}>
             <legend className="mb-2 flex w-full items-center justify-between">
               <span className="font-display text-base font-extrabold">Sides</span>
-              <span className="rounded-full bg-sand px-2 py-0.5 text-[11px] font-bold">
-                Pick up to {MAX_SIDES}
+              <span
+                className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
+                  sideLimits.min > 0 ? "bg-tomato text-cream-light" : "bg-sand"
+                }`}
+              >
+                {ruleText(sideLimits)}
               </span>
             </legend>
             {sides.map((side) => {
               const checked = plate.sideIds.includes(side.id);
-              const full = !checked && plate.sideIds.length >= MAX_SIDES;
+              const full =
+                !checked &&
+                sideLimits.max !== null &&
+                sideLimits.max > 1 &&
+                plate.sideIds.length >= sideLimits.max;
               return (
                 <OptionRow
                   key={side.id}

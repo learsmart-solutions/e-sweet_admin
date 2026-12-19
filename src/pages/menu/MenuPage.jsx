@@ -2,20 +2,20 @@ import React, { useCallback, useMemo, useState } from "react";
 import PageHeader from "../../components/PageHeader";
 import EmptyState from "../../components/EmptyState";
 import DishRow from "../../components/ui/DishRow";
-import Switch from "../../components/ui/Switch";
 import Toast from "../../components/ui/Toast";
 import { buttonStyles } from "../../components/buttonStyles";
 import useRequest from "../../hooks/useRequest";
-import { MENU_CATEGORIES, fetchMenu, setDishStock, setOptionStock } from "../../lib/api";
+import { MENU_CATEGORIES, fetchMenu, fetchOptionGroups, setDishStock } from "../../lib/api";
 import { OfflineError } from "../../lib/request";
 import clockIcon from "../../assets/icons/clock.svg";
 import searchIcon from "../../assets/icons/search.svg";
 import DishPanel from "./DishPanel";
+import PlateOptionsCard from "./PlateOptionsCard";
 import {
   canEditMenu,
   categoryCounts,
   filterDishes,
-  menuOptions,
+  groupsFromMenu,
   menuSummary,
 } from "./menuRules";
 
@@ -79,7 +79,6 @@ const useOptimisticStock = (items, getStock) => {
 };
 
 const dishStock = (dish) => dish.stock;
-const optionStock = (option) => option.stock;
 
 const Chip = ({ selected, onClick, children }) => (
   <button
@@ -121,59 +120,6 @@ const LoadingRows = () => (
   </div>
 );
 
-// "Proteins & extras": one switch per choice, for every dish that has it.
-const OptionsCard = ({ options, overrides, busy, onToggle }) => {
-  const group = (label, list) =>
-    list.length > 0 && (
-      <div className="flex flex-col">
-        <h3 className="pt-1 text-[11px] font-bold tracking-[0.06em] text-muted uppercase">{label}</h3>
-        <ul className="flex flex-col">
-          {list.map((option) => {
-            const stock = overrides[option.id] ?? option.stock;
-            const inStock = stock !== "sold-out";
-            return (
-              <li key={option.id} className="flex min-h-11 items-center gap-3 py-1.5">
-                <div className="min-w-0 flex-1">
-                  <p className="text-[15px] font-semibold">{option.name}</p>
-                  {!inStock && (
-                    <p className="text-xs text-tomato">
-                      Sold out · hidden as a choice in {option.dishCount}{" "}
-                      {option.dishCount === 1 ? "dish" : "dishes"}
-                    </p>
-                  )}
-                </div>
-                <Switch
-                  checked={inStock}
-                  disabled={busy.has(option.id)}
-                  label={`${option.name} in stock`}
-                  onChange={(next) => onToggle(option, next ? "in-stock" : "sold-out")}
-                />
-              </li>
-            );
-          })}
-        </ul>
-      </div>
-    );
-
-  return (
-    <section aria-labelledby="options-title" className="flex flex-col gap-2 rounded-[20px] bg-cream-light p-4">
-      <div>
-        <h2 id="options-title" className="font-display text-xl font-extrabold">
-          Proteins &amp; extras
-        </h2>
-        <p className="text-[13px] text-muted">
-          Turn one off and dishes stay on with the other choices.
-        </p>
-      </div>
-      {group("Proteins", options.proteins)}
-      {group("Extras", options.extras)}
-      {!options.proteins.length && !options.extras.length && (
-        <p className="text-sm text-muted">No dish has proteins or extras yet.</p>
-      )}
-    </section>
-  );
-};
-
 const TimedMenusCard = () => (
   <section className="flex flex-col gap-1.5 rounded-[20px] bg-sand/60 p-4 text-muted">
     <div className="flex items-center gap-2">
@@ -197,10 +143,13 @@ const MenuPage = ({ session }) => {
   const clearToast = useCallback(() => setToast(null), []);
   const say = (message, tone = "success") => setToast({ id: Date.now(), message, tone });
 
-  const options = useMemo(() => menuOptions(dishes ?? []), [dishes]);
-  const optionList = useMemo(() => [...options.proteins, ...options.extras], [options]);
+  // Sides and proteins: admins load every group (to change them); everyone
+  // else sees the ones dishes offer today, from the menu.
+  const adminGroups = useRequest(canEdit ? fetchOptionGroups : async () => null, [canEdit]);
+  const readOnlyGroups = useMemo(() => groupsFromMenu(dishes ?? []), [dishes]);
+  const groups = canEdit ? adminGroups.data : readOnlyGroups;
+  const groupsStatus = canEdit ? adminGroups.status : menu.status;
   const dishStockState = useOptimisticStock(dishes, dishStock);
-  const optionStockState = useOptimisticStock(optionList, optionStock);
 
   const counts = useMemo(() => categoryCounts(dishes ?? [], MENU_CATEGORIES), [dishes]);
   const shown = useMemo(
@@ -218,19 +167,6 @@ const MenuPage = ({ session }) => {
       await dishStockState.run(dish.id, stock, () => setDishStock(dish.id, stock));
     } catch (error) {
       say(changeFailed(error, dish.name), "error");
-    }
-  };
-
-  const changeOptionStock = async (option, stock) => {
-    try {
-      const count = await optionStockState.run(option.id, stock, () => setOptionStock(option.id, stock));
-      say(
-        stock === "sold-out"
-          ? `${option.name} is sold out in ${count} ${count === 1 ? "dish" : "dishes"}`
-          : `${option.name} is back in ${count} ${count === 1 ? "dish" : "dishes"}`,
-      );
-    } catch (error) {
-      say(changeFailed(error, option.name), "error");
     }
   };
 
@@ -339,17 +275,17 @@ const MenuPage = ({ session }) => {
         </div>
 
         <div className="grid items-start gap-4 md:max-[1399px]:grid-cols-2">
-          {/* The live menu has no proteins or extras yet: the card shows
-              only once some dish has them. */}
-          {dishes && optionList.length === 0 ? null : dishes ? (
-            <OptionsCard
-              options={options}
-              overrides={optionStockState.overrides}
-              busy={optionStockState.busy}
-              onToggle={changeOptionStock}
+          {/* Read-only staff only see the card once some dish offers a
+              choice. */}
+          {!canEdit && dishes && readOnlyGroups.length === 0 ? null : (
+            <PlateOptionsCard
+              status={groupsStatus}
+              groups={groups}
+              dishes={dishes}
+              canEdit={canEdit}
+              onRetry={canEdit ? adminGroups.reload : menu.reload}
+              say={say}
             />
-          ) : (
-            <div className="h-40 animate-pulse rounded-[20px] bg-cream-light" />
           )}
           <TimedMenusCard />
         </div>
@@ -359,7 +295,7 @@ const MenuPage = ({ session }) => {
         <DishPanel
           key={editing.dish?.id ?? "new"}
           dish={editing.dish}
-          known={options}
+          groups={(adminGroups.data ?? []).filter((group) => !group.archived)}
           onClose={() => setEditing(null)}
           onDone={(message) => {
             setEditing(null);
