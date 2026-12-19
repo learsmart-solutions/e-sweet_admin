@@ -5,12 +5,15 @@ import plusIcon from "../../assets/icons/plus.svg";
 import utensilsIcon from "../../assets/icons/utensils.svg";
 import CounterModal from "./CounterModal";
 import {
+  addPortion,
   emptyPlate,
   isAvailable,
   plateComplete,
   platePrice,
   plateSummary,
+  portionsOf,
   proteinRule,
+  removePortion,
   ruleText,
   sideRule,
   togglePick,
@@ -30,28 +33,72 @@ const Tick = () => (
 // `soldOut` and `disabled` are different: a side can be unavailable just
 // because 3 are already picked, and staff mustn't tell the customer it's
 // sold out. Only `soldOut` shows the label and strikethrough.
-const OptionRow = ({ type, name, label, checked, disabled, soldOut = false, price, onChange }) => (
-  <label
-    className={`flex min-h-12 items-center gap-3 rounded-[14px] border px-3.5 text-[15px] ${
+//
+// A picked choice in a group that allows more than one pick gets − and +
+// for portions (2× Chicken). Each portion is charged and counts toward the
+// group's limit, so + stops when the group is full.
+const stepClass =
+  "grid size-9 place-items-center rounded-full bg-sand text-lg leading-none font-bold outline-none hover:bg-ink hover:text-cream-light focus-visible:ring-2 focus-visible:ring-tomato disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-sand disabled:hover:text-ink";
+
+const OptionRow = ({
+  type,
+  name,
+  label,
+  checked,
+  disabled,
+  soldOut = false,
+  price,
+  portions = 0,
+  portionsAllowed = false,
+  canAddPortion = false,
+  onChange,
+  onAddPortion,
+  onRemovePortion,
+}) => (
+  <div
+    className={`flex min-h-12 items-center gap-2 rounded-[14px] border px-3.5 text-[15px] ${
       disabled
-        ? "cursor-not-allowed border-sand/70 text-muted"
+        ? "border-sand/70 text-muted"
         : checked
-          ? "cursor-pointer border-2 border-tomato bg-cream-light font-semibold"
-          : "cursor-pointer border-sand bg-cream-light hover:border-ink/40"
+          ? "border-2 border-tomato bg-cream-light font-semibold"
+          : "border-sand bg-cream-light hover:border-ink/40"
     }`}
   >
-    <input
-      type={type}
-      name={name}
-      checked={checked}
-      disabled={disabled}
-      onChange={onChange}
-      className="size-[18px] shrink-0 accent-tomato"
-    />
-    <span className={`flex-1 ${soldOut ? "line-through" : ""}`}>{label}</span>
-    {soldOut && <span className="text-xs font-semibold text-tomato no-underline">Sold out</span>}
-    <span className="text-[13px] text-muted">+{formatNaira(price)}</span>
-  </label>
+    <label
+      className={`flex min-h-12 flex-1 items-center gap-3 ${disabled ? "cursor-not-allowed" : "cursor-pointer"}`}
+    >
+      <input
+        type={type}
+        name={name}
+        checked={checked}
+        disabled={disabled}
+        onChange={onChange}
+        className="size-[18px] shrink-0 accent-tomato"
+      />
+      <span className={`flex-1 ${soldOut ? "line-through" : ""}`}>{label}</span>
+      {soldOut && <span className="text-xs font-semibold text-tomato no-underline">Sold out</span>}
+      <span className="text-[13px] whitespace-nowrap text-muted">+{formatNaira(price * Math.max(1, portions))}</span>
+    </label>
+    {checked && portionsAllowed && (
+      <div role="group" aria-label={`Portions of ${label}`} className="flex items-center gap-1">
+        <button type="button" onClick={onRemovePortion} aria-label={`One portion less of ${label}`} className={stepClass}>
+          −
+        </button>
+        <span aria-live="polite" className="w-6 text-center text-[15px] font-bold">
+          {portions}
+        </span>
+        <button
+          type="button"
+          onClick={onAddPortion}
+          disabled={!canAddPortion}
+          aria-label={`One more portion of ${label}`}
+          className={stepClass}
+        >
+          +
+        </button>
+      </div>
+    )}
+  </div>
 );
 
 const PlateDialog = ({ dish, initialPlates, startAt, editingExisting, onSave, onRemoveDish, onClose }) => {
@@ -75,6 +122,15 @@ const PlateDialog = ({ dish, initialPlates, startAt, editingExisting, onSave, on
 
   const toggleSide = (sideId) =>
     updatePlate({ sideIds: togglePick(plate.sideIds, sideId, sideLimits) });
+
+  // − and + on a picked choice (see OptionRow).
+  const portionProps = (field, id, limits) => ({
+    portions: portionsOf(plate[field], id),
+    portionsAllowed: limits.max !== 1,
+    canAddPortion: limits.max === null || plate[field].length < limits.max,
+    onAddPortion: () => updatePlate({ [field]: addPortion(plate[field], id, limits) }),
+    onRemovePortion: () => updatePlate({ [field]: removePortion(plate[field], id) }),
+  });
 
   const addPlate = () => {
     setPlates((current) => [...current, emptyPlate()]);
@@ -258,6 +314,7 @@ const PlateDialog = ({ dish, initialPlates, startAt, editingExisting, onSave, on
                   disabled={!isAvailable(protein) || full}
                   soldOut={!isAvailable(protein)}
                   onChange={() => toggleProtein(protein.id)}
+                  {...portionProps("proteinIds", protein.id, proteinLimits)}
                 />
               );
             })}
@@ -293,6 +350,7 @@ const PlateDialog = ({ dish, initialPlates, startAt, editingExisting, onSave, on
                   disabled={!isAvailable(side) || full}
                   soldOut={!isAvailable(side)}
                   onChange={() => toggleSide(side.id)}
+                  {...portionProps("sideIds", side.id, sideLimits)}
                 />
               );
             })}

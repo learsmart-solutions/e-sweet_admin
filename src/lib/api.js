@@ -15,6 +15,7 @@ import { HISTORY_DAYS, salesBetween } from "../data/sales";
 import { hasSale, logStartedAt, loggedSalesBetween, saveSale } from "./salesLog";
 import { buildSalesReport, exportRows, parseDay, periodFor } from "./salesReport";
 import { directPhotoLink } from "./photoLink";
+import { countedNames } from "./format";
 
 // Every page reads and changes data through these functions only. Most of
 // them call the e'sweet API (e-sweet-backend, through lib/request.js) and
@@ -223,7 +224,7 @@ export const picksText = (item) => {
   (item.options ?? []).forEach((option) => {
     byGroup.set(option.groupLabel, [...(byGroup.get(option.groupLabel) ?? []), option.name]);
   });
-  const parts = [...byGroup.values()].map((names) => names.join(", "));
+  const parts = [...byGroup.values()].map(countedNames);
   if (item.note?.trim()) parts.push(`“${item.note.trim()}”`);
   return parts.join(" · ");
 };
