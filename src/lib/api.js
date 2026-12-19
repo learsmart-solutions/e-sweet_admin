@@ -972,6 +972,27 @@ export const createCategory = async (name) => {
   }
 };
 
+// Admins: take-away packs on or off for every dish in a category. The API
+// keeps the setting on each dish (needsPack), not on the category, so this
+// changes the dishes that differ, one by one. Answers how many changed.
+export const setCategoryNeedsPack = async (category, needsPack) => {
+  const differ = (menuCache ?? []).filter(
+    (dish) => dish.category === category && dish.needsPack !== needsPack,
+  );
+  try {
+    for (const dish of differ) {
+      await apiRequest(`/admin/menu-items/${encodeURIComponent(dish.id)}`, {
+        method: "PATCH",
+        body: { needsPack },
+      });
+    }
+  } finally {
+    // Some may have changed before one failed: show what's saved.
+    if (differ.length) changed();
+  }
+  return differ.length;
+};
+
 // Adds a dish (no `id`) or saves changes to one. Stock and hiding go
 // through setDishStock, its sides and proteins through setDishOptionGroups.
 //   dish: { id?, name, description, category, price, image, needsPack? }

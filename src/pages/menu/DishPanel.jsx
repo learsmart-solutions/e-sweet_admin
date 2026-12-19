@@ -21,6 +21,7 @@ import eyeOffIcon from "../../assets/icons/eye-off.svg";
 import {
   FIELD_ORDER,
   MAX_DESCRIPTION,
+  categoryNeedsPack,
   MAX_NAME,
   MAX_PHOTO_BYTES,
   dishFromForm,
@@ -223,7 +224,7 @@ const SidesSection = ({ groups, selected, onChange, plate }) => {
   );
 };
 
-const DishPanel = ({ dish, groups = [], onClose, onDone, onStockChanged }) => {
+const DishPanel = ({ dish, dishes = [], groups = [], onClose, onDone, onStockChanged }) => {
   const adding = !dish;
   const [original, setOriginal] = useState(() => (dish ? formFromDish(dish) : emptyForm()));
   const [form, setForm] = useState(original);
@@ -348,7 +349,13 @@ const DishPanel = ({ dish, groups = [], onClose, onDone, onStockChanged }) => {
         setNewCategory(null);
         setForm((current) => ({ ...current, category }));
       }
-      saved = await saveDish(dishFromForm({ ...form, category }), { quiet: changeGroups });
+      // A new dish, or one moved to another category, takes that
+      // category's take-away pack setting. Otherwise it keeps its own.
+      const pack =
+        adding || category !== original.category
+          ? { needsPack: categoryNeedsPack(dishes, category, form.id) }
+          : {};
+      saved = await saveDish({ ...dishFromForm({ ...form, category }), ...pack }, { quiet: changeGroups });
       // The saved photo stays in use; only let go of the ones not chosen.
       pickedUrls.current = pickedUrls.current.filter((url) => url !== saved.image);
       if (changeGroups) await setDishOptionGroups(saved.id, form.groupIds);

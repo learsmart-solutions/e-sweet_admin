@@ -11,6 +11,7 @@ import clockIcon from "../../assets/icons/clock.svg";
 import searchIcon from "../../assets/icons/search.svg";
 import DishPanel from "./DishPanel";
 import PlateOptionsCard from "./PlateOptionsCard";
+import PacksCard from "./PacksCard";
 import {
   canEditMenu,
   categoryCounts,
@@ -287,6 +288,7 @@ const MenuPage = ({ session }) => {
               say={say}
             />
           )}
+          {canEdit && dishes && <PacksCard dishes={dishes} say={say} />}
           <TimedMenusCard />
         </div>
       </div>
@@ -295,6 +297,7 @@ const MenuPage = ({ session }) => {
         <DishPanel
           key={editing.dish?.id ?? "new"}
           dish={editing.dish}
+          dishes={dishes ?? []}
           groups={(adminGroups.data ?? []).filter((group) => !group.archived)}
           onClose={() => setEditing(null)}
           onDone={(message) => {
