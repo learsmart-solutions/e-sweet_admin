@@ -1,4 +1,4 @@
-import { formatNaira } from "../../lib/format";
+import { countedNames, formatNaira } from "../../lib/format";
 import { needsPack } from "../../lib/packs";
 
 // Rules for the Pickup counter till: what a ticket line costs, how it reads,
@@ -6,7 +6,9 @@ import { needsPack } from "../../lib/packs";
 //
 // A ticket line is one of:
 //   { key, dishId, kind: "plate", proteinIds: [], sideIds: [], note }
-//       a dish with choices; each plate is its own line (P1, P2…)
+//       a dish with choices; each plate is its own line (P1, P2…). An id
+//       twice in proteinIds or sideIds is two portions of it (2× Chicken):
+//       each is charged and counts toward the group's max, as on the API.
 //   { key, dishId, kind: "qty", qty }
 //       a dish with no choices (drinks, sides), counted
 
@@ -45,6 +47,19 @@ export const togglePick = (picked, id, { max }) => {
   return [...picked, id];
 };
 
+// Portions of one choice on a plate.
+export const portionsOf = (picked, id) => picked.filter((entry) => entry === id).length;
+
+// The + on a picked choice: one more portion, unless the group is full.
+export const addPortion = (picked, id, { max }) =>
+  max !== null && picked.length >= max ? picked : [...picked, id];
+
+// The −: one portion fewer (the last one takes the pick off).
+export const removePortion = (picked, id) => {
+  const at = picked.lastIndexOf(id);
+  return at === -1 ? picked : [...picked.slice(0, at), ...picked.slice(at + 1)];
+};
+
 export const PAYMENT_METHODS = [
   { id: "cash", label: "Cash" },
   { id: "transfer", label: "Transfer" },
@@ -74,24 +89,26 @@ export const newKey = () => {
 // one adds its price.
 export const emptyPlate = () => ({ proteinIds: [], sideIds: [], note: "" });
 
-const pickedProteins = (dish, plate) =>
-  (dish.proteins ?? []).filter((protein) => plate.proteinIds.includes(protein.id));
+// The picks in the menu's order, once per portion.
+const picked = (options, ids) =>
+  options.flatMap((option) => Array.from({ length: portionsOf(ids, option.id) }, () => option));
 
-const pickedSides = (dish, plate) =>
-  (dish.extras ?? []).filter((side) => plate.sideIds.includes(side.id));
+const pickedProteins = (dish, plate) => picked(dish.proteins ?? [], plate.proteinIds);
+
+const pickedSides = (dish, plate) => picked(dish.extras ?? [], plate.sideIds);
 
 const sumPrices = (options) => options.reduce((sum, option) => sum + option.price, 0);
 
 export const platePrice = (dish, plate) =>
   dish.price + sumPrices(pickedProteins(dish, plate)) + sumPrices(pickedSides(dish, plate));
 
-// "Chicken, Turkey · Dodo, Boiled egg", or "No sides added".
+// "2× Chicken, Turkey · Dodo, Boiled egg", or "No sides added".
 export const plateSummary = (dish, plate) => {
   const proteins = pickedProteins(dish, plate).map((protein) => protein.name);
   const sides = pickedSides(dish, plate).map((side) => side.name);
   const parts = [];
-  if (proteins.length) parts.push(proteins.join(", "));
-  if (sides.length) parts.push(sides.join(", "));
+  if (proteins.length) parts.push(countedNames(proteins));
+  if (sides.length) parts.push(countedNames(sides));
   if (!parts.length) return proteinRule(dish).min > 0 ? "Pick a protein" : "No sides added";
   return parts.join(" · ");
 };

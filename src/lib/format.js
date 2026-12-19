@@ -35,6 +35,14 @@ export const formatClock = (isoTime) =>
 // A dish's choices for the menu table: "Protein · Sides" (the groups the
 // live menu offers on it), "Protein (pick at least 1) · 3 extras" for sample
 // dishes, or "—" when there are none (Figma).
+// "2× Chicken, Dodo" for ["Chicken", "Chicken", "Dodo"]: a pick sent more
+// than once is that many portions.
+export const countedNames = (names) => {
+  const counts = new Map();
+  names.forEach((name) => counts.set(name, (counts.get(name) ?? 0) + 1));
+  return [...counts].map(([name, count]) => (count > 1 ? `${count}× ${name}` : name)).join(", ");
+};
+
 export const formatChoices = (dish) =>
   dish.optionGroups?.length
     ? dish.optionGroups.map((group) => group.label).join(" · ")
