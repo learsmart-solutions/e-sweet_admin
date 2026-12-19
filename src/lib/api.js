@@ -947,6 +947,31 @@ export const setDishStock = async (id, stock) => {
   return { ...(dish ?? { id }), stock };
 };
 
+export const MAX_CATEGORY_NAME = 60;
+
+// Admins: adds a category (POST /admin/categories), last in the list. A new
+// database (production at launch) has none, so the first dish needs one.
+// Answers the category's name, now in MENU_CATEGORIES.
+export const createCategory = async (name) => {
+  const trimmed = name.trim();
+  try {
+    const { category } = await apiRequest("/admin/categories", {
+      method: "POST",
+      body: { name: trimmed, sortOrder: Math.min(categoryIds.size, 10_000) },
+    });
+    categoryIds.set(category.name, category.id);
+    MENU_CATEGORIES = [...MENU_CATEGORIES.filter((entry) => entry !== category.name), category.name];
+    changed();
+    return category.name;
+  } catch (error) {
+    // CONFLICT: the slug is taken, by this name or an archived category's.
+    if (error instanceof ApiError && error.code === "CONFLICT") {
+      throw new ValidationError("category", error.message);
+    }
+    throw asValidation(error, { name: "category", slug: "category", sortOrder: "category" });
+  }
+};
+
 // Adds a dish (no `id`) or saves changes to one. Stock and hiding go
 // through setDishStock, its sides and proteins through setDishOptionGroups.
 //   dish: { id?, name, description, category, price, image, needsPack? }

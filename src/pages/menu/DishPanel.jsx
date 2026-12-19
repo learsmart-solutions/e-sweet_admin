@@ -4,9 +4,11 @@ import ConfirmDialog from "../../components/ui/ConfirmDialog";
 import Toast from "../../components/ui/Toast";
 import { buttonStyles } from "../../components/buttonStyles";
 import {
+  MAX_CATEGORY_NAME,
   MENU_CATEGORIES,
   PLATE_CATEGORIES,
   ValidationError,
+  createCategory,
   isPlateCategory,
   saveDish,
   setDishOptionGroups,
@@ -34,6 +36,22 @@ import {
 
 // Photos are https links for now: the API takes no uploads yet.
 const PHOTO_UPLOADS_LIVE = false;
+
+// The Category list's last choice, which shows a box to name a new one.
+const NEW_CATEGORY = "__new__";
+
+// The category already on the menu with this name (any case), or undefined.
+const existingCategory = (name) =>
+  MENU_CATEGORIES.find((category) => category.toLowerCase() === name.trim().toLowerCase());
+
+// What's wrong with a typed category name, or null.
+const newCategoryError = (name) => {
+  const trimmed = name.trim();
+  if (!trimmed) return "Name the new category.";
+  if (trimmed.length > MAX_CATEGORY_NAME) return `Keep it under ${MAX_CATEGORY_NAME} characters.`;
+  if (!/[a-z0-9]/i.test(trimmed)) return "Use letters or numbers in the name.";
+  return null;
+};
 
 // Figma "Edit dish panel" (450:12806), "Add dish panel" (450:12971) and
 // "Couldn't save" (459:15716). Opened from Menu and stock for Admins.
@@ -221,6 +239,10 @@ const DishPanel = ({ dish, groups = [], onClose, onDone, onStockChanged }) => {
   // A new dish offers every group once it's put in a plate category, until
   // the boxes are ticked by hand.
   const [groupsTouched, setGroupsTouched] = useState(false);
+  // null while a category is picked from the list; the typed name while
+  // adding a new one. A menu with no categories yet (a new database) starts
+  // there, since the list is empty.
+  const [newCategory, setNewCategory] = useState(() => (MENU_CATEGORIES.length ? null : ""));
   const uid = useId();
   const idFor = (field) => `${uid}-${field}`;
   // Photos picked here and not saved are let go when the panel closes.
@@ -244,9 +266,32 @@ const DishPanel = ({ dish, groups = [], onClose, onDone, onStockChanged }) => {
     if (errors[field]) setErrors((current) => ({ ...current, [field]: undefined }));
   };
 
+  // A new dish offers every group once it's in a plate category, so a typed
+  // category counts as soon as it reads like one.
+  const typeNewCategory = (value) => {
+    setNewCategory(value);
+    if (adding && !groupsTouched) {
+      setForm((current) => ({
+        ...current,
+        groupIds: isPlateCategory(value) ? groups.map((group) => group.id) : [],
+      }));
+    }
+    if (errors.category) setErrors((current) => ({ ...current, category: undefined }));
+  };
+
+  const pickCategory = (value) => {
+    if (value === NEW_CATEGORY) {
+      typeNewCategory("");
+      window.requestAnimationFrame(() => document.getElementById(idFor("category"))?.focus());
+      return;
+    }
+    setNewCategory(null);
+    update("category", value);
+  };
+
   const requestClose = () => {
     if (saving) return;
-    if (isDirty(form, original)) setConfirmDiscard(true);
+    if (isDirty(form, original) || newCategory?.trim()) setConfirmDiscard(true);
     else onClose();
   };
 
@@ -278,7 +323,13 @@ const DishPanel = ({ dish, groups = [], onClose, onDone, onStockChanged }) => {
 
   const save = async (event) => {
     event.preventDefault();
-    const found = validateDish(form);
+    const typed = newCategory !== null;
+    const found = validateDish(typed ? { ...form, category: newCategory.trim() } : form);
+    if (typed) {
+      const problem = newCategoryError(newCategory);
+      if (problem) found.category = problem;
+      else delete found.category;
+    }
     setErrors(found);
     if (Object.keys(found).length) {
       focusFirstError(found);
@@ -288,8 +339,16 @@ const DishPanel = ({ dish, groups = [], onClose, onDone, onStockChanged }) => {
     const changeGroups = groupsChanged(form, original);
     let saved = null;
     try {
-      // The dish first, then (for a new dish, once it has an id) its groups.
-      saved = await saveDish(dishFromForm(form), { quiet: changeGroups });
+      // A typed category first (unless the menu already has it), then the
+      // dish, then (for a new dish, once it has an id) its groups.
+      let category = form.category;
+      if (typed) {
+        category = existingCategory(newCategory) ?? (await createCategory(newCategory));
+        // Made: it's in the list now, so a retry doesn't make it twice.
+        setNewCategory(null);
+        setForm((current) => ({ ...current, category }));
+      }
+      saved = await saveDish(dishFromForm({ ...form, category }), { quiet: changeGroups });
       // The saved photo stays in use; only let go of the ones not chosen.
       pickedUrls.current = pickedUrls.current.filter((url) => url !== saved.image);
       if (changeGroups) await setDishOptionGroups(saved.id, form.groupIds);
@@ -438,17 +497,20 @@ const DishPanel = ({ dish, groups = [], onClose, onDone, onStockChanged }) => {
               </div>
               <div className="flex gap-2.5">
                 <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-                  <label htmlFor={idFor("category")} className="text-sm font-bold">
+                  <label
+                    htmlFor={newCategory === null ? idFor("category") : idFor("category-list")}
+                    className="text-sm font-bold"
+                  >
                     Category
                   </label>
                   <select
-                    id={idFor("category")}
-                    value={form.category}
-                    onChange={(event) => update("category", event.target.value)}
-                    aria-invalid={Boolean(errors.category)}
-                    aria-describedby={describe("category")}
-                    className={`${inputClass(Boolean(errors.category))} h-12 ${
-                      form.category ? "" : "text-muted"
+                    id={newCategory === null ? idFor("category") : idFor("category-list")}
+                    value={newCategory === null ? form.category : NEW_CATEGORY}
+                    onChange={(event) => pickCategory(event.target.value)}
+                    aria-invalid={newCategory === null && Boolean(errors.category)}
+                    aria-describedby={newCategory === null ? describe("category") : undefined}
+                    className={`${inputClass(newCategory === null && Boolean(errors.category))} h-12 ${
+                      form.category || newCategory !== null ? "" : "text-muted"
                     }`}
                   >
                     <option value="" disabled>
@@ -459,7 +521,32 @@ const DishPanel = ({ dish, groups = [], onClose, onDone, onStockChanged }) => {
                         {category}
                       </option>
                     ))}
+                    <option value={NEW_CATEGORY}>+ New category…</option>
                   </select>
+                  {newCategory !== null && (
+                    <>
+                      <label htmlFor={idFor("category")} className="sr-only">
+                        New category name
+                      </label>
+                      <input
+                        id={idFor("category")}
+                        value={newCategory}
+                        maxLength={MAX_CATEGORY_NAME + 20}
+                        placeholder="New category, e.g. Rice & Pasta"
+                        onChange={(event) => typeNewCategory(event.target.value)}
+                        aria-invalid={Boolean(errors.category)}
+                        aria-describedby={describe("category") ?? idFor("category-hint")}
+                        className={`${inputClass(Boolean(errors.category))} h-12`}
+                      />
+                      {!errors.category && (
+                        <p id={idFor("category-hint")} className="text-xs text-muted">
+                          {MENU_CATEGORIES.length
+                            ? "It's added to the menu when you save this dish."
+                            : "Your menu has no categories yet. This one is added when you save the dish."}
+                        </p>
+                      )}
+                    </>
+                  )}
                   <FieldError id={`${idFor("category")}-error`}>{errors.category}</FieldError>
                 </div>
                 <div className="flex w-[150px] shrink-0 flex-col gap-1.5">
