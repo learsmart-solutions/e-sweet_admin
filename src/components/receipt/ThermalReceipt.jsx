@@ -73,7 +73,10 @@ const ThermalReceipt = ({ receipt, ref }) => {
       {receipt.items.map((item) => (
         <div key={item.id} className="flex w-full gap-1.5 text-[12px] font-medium">
           <span className="shrink-0">{item.qty}×</span>
-          <span className="min-w-0 flex-1">{item.name}</span>
+          <span className="min-w-0 flex-1">
+            {item.name}
+            {item.options && <span className="block text-[11px] font-normal">{item.options}</span>}
+          </span>
           <span className="shrink-0 whitespace-nowrap">{formatAmount(item.lineTotal)}</span>
         </div>
       ))}

@@ -3,16 +3,19 @@ import SidePanel from "../../components/ui/SidePanel";
 import ConfirmDialog from "../../components/ui/ConfirmDialog";
 import Toast from "../../components/ui/Toast";
 import { buttonStyles } from "../../components/buttonStyles";
-import { MENU_CATEGORIES, ValidationError, saveDish, setDishStock } from "../../lib/api";
+import {
+  MENU_CATEGORIES,
+  PLATE_CATEGORIES,
+  ValidationError,
+  isPlateCategory,
+  saveDish,
+  setDishOptionGroups,
+  setDishStock,
+} from "../../lib/api";
 import { ApiError, OfflineError } from "../../lib/request";
 import { directPhotoLink, driveFileId } from "../../lib/photoLink";
 
-// The live menu has no proteins or extras yet, and photos are https links
-// (uploads come later). Flip this on when the API takes dish options.
-const OPTIONS_LIVE = false;
 import eyeOffIcon from "../../assets/icons/eye-off.svg";
-import plusIcon from "../../assets/icons/plus.svg";
-import closeIcon from "../../assets/icons/close.svg";
 import {
   FIELD_ORDER,
   MAX_DESCRIPTION,
@@ -21,21 +24,25 @@ import {
   dishFromForm,
   emptyForm,
   formFromDish,
+  groupRuleText,
+  groupsChanged,
   isDirty,
-  newOption,
-  optionNameError,
   parsePrice,
   priceText,
   validateDish,
 } from "./menuRules";
 
+// Photos are https links for now: the API takes no uploads yet.
+const PHOTO_UPLOADS_LIVE = false;
+
 // Figma "Edit dish panel" (450:12806), "Add dish panel" (450:12971) and
 // "Couldn't save" (459:15716). Opened from Menu and stock for Admins.
 //
-// dish: the dish to edit, or null to add one. known: every protein and
-// extra on the menu (from menuOptions), so typing "Chicken" on a new dish
-// reuses the existing one. onDone(message) closes the panel after a save;
-// onStockChanged(message) reports hiding or showing the dish.
+// dish: the dish to edit, or null to add one. groups: the sides and
+// proteins groups (fetchOptionGroups, archived ones left out), which a
+// Rice & Pasta or Swallow & Soup dish can offer. onDone(message) closes the
+// panel after a save; onStockChanged(message) reports hiding or showing the
+// dish.
 
 const inputClass = (invalid) =>
   `w-full rounded-xl border-[1.5px] bg-cream-light px-3.5 text-[15px] outline-none focus:border-ink focus-visible:ring-2 focus-visible:ring-tomato/40 ${
@@ -121,206 +128,6 @@ const PhotoPicker = ({ image, name, onPick, onBroken, error, errorId }) => {
   );
 };
 
-// "Protein" and "Extras" boxes: the choices on this dish, each with its
-// price, a remove button, and a row to add one.
-const OptionsBox = ({ title, badge, addLabel, options, known, errors, idFor, onChange }) => {
-  const [adding, setAdding] = useState(false);
-  const [draftName, setDraftName] = useState("");
-  const [draftPrice, setDraftPrice] = useState("");
-  const [draftError, setDraftError] = useState(null);
-  const listId = useId();
-  const nameRef = useRef(null);
-  const addButtonRef = useRef(null);
-  const singular = title === "Protein" ? "protein" : "extra";
-
-  useEffect(() => {
-    if (adding) nameRef.current?.focus();
-  }, [adding]);
-
-  const closeAdd = () => {
-    setAdding(false);
-    setDraftName("");
-    setDraftPrice("");
-    setDraftError(null);
-    window.requestAnimationFrame(() => addButtonRef.current?.focus());
-  };
-
-  const add = () => {
-    const nameProblem = optionNameError(draftName, options);
-    const price = draftPrice.trim() ? parsePrice(draftPrice) : 0;
-    if (nameProblem) return setDraftError(nameProblem);
-    if (Number.isNaN(price)) return setDraftError("Use numbers only for the price, like 500.");
-    onChange([...options, newOption(draftName, priceText(price), known)]);
-    closeAdd();
-    return undefined;
-  };
-
-  const onDraftKey = (event) => {
-    if (event.key === "Enter") {
-      event.preventDefault();
-      add();
-    } else if (event.key === "Escape") {
-      event.stopPropagation();
-      closeAdd();
-    }
-  };
-
-  return (
-    <fieldset className="flex flex-col gap-2 rounded-2xl bg-cream p-3.5">
-      <legend className="sr-only">
-        {title}, {badge.text}
-      </legend>
-      <div aria-hidden="true" className="flex items-center justify-between gap-2">
-        <span className="font-display text-lg font-extrabold">{title}</span>
-        <span
-          className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
-            badge.required ? "bg-tomato text-cream-light" : "bg-cream-light text-ink"
-          }`}
-        >
-          {badge.text}
-        </span>
-      </div>
-
-      {options.length === 0 && !adding && (
-        <p className="text-xs text-muted">
-          {title === "Protein"
-            ? "Leave this empty if there's no protein to choose. Add some and the customer picks at least 1."
-            : "Leave this empty if there are no extras."}
-        </p>
-      )}
-
-      {options.length > 0 && (
-        <ul className="flex flex-col gap-1.5">
-          {options.map((option) => {
-            const error = errors?.[option.key];
-            const inputId = idFor(option.key);
-            return (
-              <li key={option.key} className="flex flex-col gap-1">
-                <div className="flex min-h-[42px] items-center gap-2 rounded-xl bg-cream-light py-1 pr-1.5 pl-3">
-                  <span className="min-w-0 flex-1 truncate text-[15px] font-semibold">{option.name}</span>
-                  {option.stock === "sold-out" && (
-                    <span className="shrink-0 text-xs font-bold text-tomato">Sold out</span>
-                  )}
-                  <label className="flex shrink-0 items-center gap-0.5 text-[13px] text-muted">
-                    +₦
-                    <span className="sr-only">Extra price for {option.name}</span>
-                    <input
-                      id={inputId}
-                      inputMode="numeric"
-                      value={option.price}
-                      placeholder="0"
-                      aria-invalid={Boolean(error)}
-                      aria-describedby={error ? `${inputId}-error` : undefined}
-                      onChange={(event) =>
-                        onChange(
-                          options.map((o) =>
-                            o.key === option.key ? { ...o, price: event.target.value } : o,
-                          ),
-                        )
-                      }
-                      onBlur={() => {
-                        const value = parsePrice(option.price || "0");
-                        if (!Number.isNaN(value)) {
-                          onChange(
-                            options.map((o) =>
-                              o.key === option.key ? { ...o, price: priceText(value) } : o,
-                            ),
-                          );
-                        }
-                      }}
-                      className={`h-8 w-[72px] rounded-lg border bg-cream px-2 text-right text-[13px] text-ink outline-none focus:border-ink ${
-                        error ? "border-tomato" : "border-transparent"
-                      }`}
-                    />
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => onChange(options.filter((o) => o.key !== option.key))}
-                    aria-label={`Remove ${option.name}`}
-                    className="grid size-8 shrink-0 place-items-center rounded-full outline-none hover:bg-sand focus-visible:ring-2 focus-visible:ring-tomato"
-                  >
-                    <img src={closeIcon} alt="" width="14" height="14" />
-                  </button>
-                </div>
-                <FieldError id={`${inputId}-error`}>{error}</FieldError>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-
-      {adding ? (
-        <div className="flex flex-col gap-1.5">
-          <div className="flex items-center gap-2">
-            <label className="min-w-0 flex-1">
-              <span className="sr-only">New {singular} name</span>
-              <input
-                ref={nameRef}
-                list={listId}
-                value={draftName}
-                maxLength={40}
-                placeholder={title === "Protein" ? "e.g. Fish" : "e.g. Coleslaw"}
-                aria-invalid={Boolean(draftError)}
-                aria-describedby={draftError ? `${listId}-error` : undefined}
-                onChange={(event) => {
-                  setDraftName(event.target.value);
-                  setDraftError(null);
-                  const match = known.find(
-                    (o) => o.name.toLowerCase() === event.target.value.trim().toLowerCase(),
-                  );
-                  if (match && !draftPrice) setDraftPrice(priceText(match.price));
-                }}
-                onKeyDown={onDraftKey}
-                className={`${inputClass(Boolean(draftError))} h-10`}
-              />
-            </label>
-            <datalist id={listId}>
-              {known.map((option) => (
-                <option key={option.id} value={option.name} />
-              ))}
-            </datalist>
-            <label className="flex w-28 shrink-0 items-center gap-1 text-[13px] text-muted">
-              <span className="whitespace-nowrap">+₦</span>
-              <span className="sr-only">Extra price</span>
-              <input
-                inputMode="numeric"
-                value={draftPrice}
-                placeholder="0"
-                aria-describedby={draftError ? `${listId}-error` : undefined}
-                onChange={(event) => {
-                  setDraftPrice(event.target.value);
-                  setDraftError(null);
-                }}
-                onKeyDown={onDraftKey}
-                className={`${inputClass(false)} h-10 min-w-0 text-right`}
-              />
-            </label>
-          </div>
-          <FieldError id={`${listId}-error`}>{draftError}</FieldError>
-          <div className="flex gap-2">
-            <button type="button" onClick={add} className={`${buttonStyles.ink} px-4 py-2 text-sm`}>
-              Add {singular}
-            </button>
-            <button type="button" onClick={closeAdd} className="rounded-full px-4 py-2 text-sm font-bold outline-none hover:bg-sand focus-visible:ring-2 focus-visible:ring-tomato">
-              Cancel
-            </button>
-          </div>
-        </div>
-      ) : (
-        <button
-          ref={addButtonRef}
-          type="button"
-          onClick={() => setAdding(true)}
-          className="flex w-fit items-center gap-1.5 rounded-full px-1 py-1 text-sm font-bold text-tomato outline-none hover:underline focus-visible:ring-2 focus-visible:ring-tomato"
-        >
-          <img src={plusIcon} alt="" width="14" height="14" />
-          {addLabel}
-        </button>
-      )}
-    </fieldset>
-  );
-};
-
 const saveErrorMessage = (error) =>
   error instanceof OfflineError
     ? "Couldn't save. Check your connection and try again."
@@ -328,7 +135,77 @@ const saveErrorMessage = (error) =>
       ? `Couldn't save. ${error.message}`
       : "Couldn't save. Try again.";
 
-const DishPanel = ({ dish, known, onClose, onDone, onStockChanged }) => {
+// "Sides & proteins": which groups this dish offers. Customers see them
+// when they add the dish; the groups themselves are kept on the Menu page.
+const SidesSection = ({ groups, selected, onChange, plate }) => {
+  const toggle = (id) =>
+    onChange(selected.includes(id) ? selected.filter((entry) => entry !== id) : [...selected, id]);
+  return (
+    <fieldset className="flex flex-col gap-2 rounded-2xl bg-cream p-3.5">
+      <legend className="sr-only">Sides and proteins</legend>
+      <div aria-hidden="true" className="flex items-center justify-between gap-2">
+        <span className="font-display text-lg font-extrabold">Sides &amp; proteins</span>
+      </div>
+      {!plate && (
+        <p className="text-xs text-muted">
+          Only {PLATE_CATEGORIES.join(" and ")} dishes usually offer these. Untick them to take them
+          off this dish.
+        </p>
+      )}
+      {groups.length === 0 ? (
+        <p className="text-xs text-muted">
+          Set up Protein and Sides in the Sides &amp; proteins card on Menu and stock first, then
+          choose them here.
+        </p>
+      ) : (
+        <ul className="flex flex-col gap-1.5">
+          {groups.map((group) => {
+            const live = group.options.filter((option) => option.stock !== "hidden");
+            const checked = selected.includes(group.id);
+            const empty = group.min > 0 && !live.some((option) => option.stock === "in-stock");
+            return (
+              <li key={group.id}>
+                <label
+                  className={`flex min-h-12 cursor-pointer items-start gap-3 rounded-xl border px-3 py-2.5 ${
+                    checked ? "border-2 border-tomato bg-cream-light" : "border-sand bg-cream-light hover:border-ink/40"
+                  }`}
+                >
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={() => toggle(group.id)}
+                    className="mt-0.5 size-[18px] shrink-0 accent-tomato"
+                  />
+                  <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                    <span className="flex flex-wrap items-center gap-x-2">
+                      <span className="text-[15px] font-semibold">{group.label}</span>
+                      <span className="text-xs text-muted">{groupRuleText(group)}</span>
+                    </span>
+                    <span className="truncate text-xs text-muted">
+                      {live.length ? live.map((option) => option.name).join(", ") : "No choices yet"}
+                    </span>
+                    {checked && empty && (
+                      <span className="text-xs font-semibold text-tomato">
+                        Nothing in {group.label} is on sale, so customers can&apos;t order this dish
+                        until one is.
+                      </span>
+                    )}
+                  </span>
+                </label>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      <p className="flex items-center gap-2 text-xs text-muted">
+        <InfoIcon />
+        Customers see these when they tap Add sides on the dish. Prices are added to the dish&apos;s.
+      </p>
+    </fieldset>
+  );
+};
+
+const DishPanel = ({ dish, groups = [], onClose, onDone, onStockChanged }) => {
   const adding = !dish;
   const [original, setOriginal] = useState(() => (dish ? formFromDish(dish) : emptyForm()));
   const [form, setForm] = useState(original);
@@ -341,6 +218,9 @@ const DishPanel = ({ dish, known, onClose, onDone, onStockChanged }) => {
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [toast, setToast] = useState(null);
   const clearToast = useCallback(() => setToast(null), []);
+  // A new dish offers every group once it's put in a plate category, until
+  // the boxes are ticked by hand.
+  const [groupsTouched, setGroupsTouched] = useState(false);
   const uid = useId();
   const idFor = (field) => `${uid}-${field}`;
   // Photos picked here and not saved are let go when the panel closes.
@@ -354,7 +234,13 @@ const DishPanel = ({ dish, known, onClose, onDone, onStockChanged }) => {
   );
 
   const update = (field, value) => {
-    setForm((current) => ({ ...current, [field]: value }));
+    setForm((current) => {
+      const next = { ...current, [field]: value };
+      if (field === "category" && adding && !groupsTouched) {
+        next.groupIds = isPlateCategory(value) ? groups.map((group) => group.id) : [];
+      }
+      return next;
+    });
     if (errors[field]) setErrors((current) => ({ ...current, [field]: undefined }));
   };
 
@@ -366,7 +252,7 @@ const DishPanel = ({ dish, known, onClose, onDone, onStockChanged }) => {
 
   const pickPhoto = (file) => {
     // The API takes a link to the photo, not the file itself (yet).
-    if (!OPTIONS_LIVE) {
+    if (!PHOTO_UPLOADS_LIVE) {
       setPhotoError("Photo uploads aren't ready yet. Paste a link to the photo below.");
       return;
     }
@@ -387,8 +273,7 @@ const DishPanel = ({ dish, known, onClose, onDone, onStockChanged }) => {
   const focusFirstError = (found) => {
     const field = FIELD_ORDER.find((name) => found[name]);
     if (!field) return;
-    const id = field === "options" ? idFor(Object.keys(found.options)[0]) : idFor(field);
-    window.requestAnimationFrame(() => document.getElementById(id)?.focus());
+    window.requestAnimationFrame(() => document.getElementById(idFor(field))?.focus());
   };
 
   const save = async (event) => {
@@ -400,12 +285,33 @@ const DishPanel = ({ dish, known, onClose, onDone, onStockChanged }) => {
       return;
     }
     setSaving(true);
+    const changeGroups = groupsChanged(form, original);
+    let saved = null;
     try {
-      const saved = await saveDish(dishFromForm(form));
+      // The dish first, then (for a new dish, once it has an id) its groups.
+      saved = await saveDish(dishFromForm(form), { quiet: changeGroups });
       // The saved photo stays in use; only let go of the ones not chosen.
       pickedUrls.current = pickedUrls.current.filter((url) => url !== saved.image);
+      if (changeGroups) await setDishOptionGroups(saved.id, form.groupIds);
       onDone(adding ? `${saved.name} added to the menu` : `${saved.name} saved`);
     } catch (error) {
+      if (saved) {
+        // The dish saved but its groups didn't: stay open on the saved
+        // dish, so Save tries the groups again.
+        const savedForm = { ...form, id: saved.id, groupIds: original.groupIds };
+        setOriginal(savedForm);
+        setForm((current) => ({ ...current, id: saved.id }));
+        setToast({
+          id: Date.now(),
+          message:
+            error instanceof OfflineError
+              ? `${saved.name} saved, but not its sides and proteins. Check your connection and save again.`
+              : `${saved.name} saved, but not its sides and proteins. ${error instanceof ApiError && error.status < 500 ? error.message : "Save again."}`,
+          tone: "error",
+        });
+        setSaving(false);
+        return;
+      }
       if (error instanceof ValidationError) {
         const next = { [error.field]: error.message };
         setErrors(next);
@@ -642,34 +548,16 @@ const DishPanel = ({ dish, known, onClose, onDone, onStockChanged }) => {
             )}
           </div>
 
-          {OPTIONS_LIVE && (
-            <>
-          <OptionsBox
-            title="Protein"
-            badge={{ text: "Optional · customer picks at least 1", required: false }}
-            addLabel={form.proteins.length ? "Add protein" : "Add an option…"}
-            options={form.proteins}
-            known={known.proteins}
-            errors={errors.options}
-            idFor={idFor}
-            onChange={(next) => update("proteins", next)}
-          />
-          <OptionsBox
-            title="Extras"
-            badge={{ text: "Optional · pick any", required: false }}
-            addLabel={form.extras.length ? "Add extra" : "Add an extra…"}
-            options={form.extras}
-            known={known.extras}
-            errors={errors.options}
-            idFor={idFor}
-            onChange={(next) => update("extras", next)}
-          />
-
-          <p className="flex items-center gap-2 rounded-xl bg-sky/40 px-3.5 py-2.5 text-[13px]">
-            <InfoIcon />
-            Matches the customer&apos;s Customise sheet: what you set here is what they see.
-          </p>
-            </>
+          {(isPlateCategory(form.category) || form.groupIds.length > 0) && (
+            <SidesSection
+              groups={groups}
+              selected={form.groupIds}
+              plate={isPlateCategory(form.category)}
+              onChange={(next) => {
+                setGroupsTouched(true);
+                update("groupIds", next);
+              }}
+            />
           )}
         </form>
       </SidePanel>

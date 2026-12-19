@@ -35,7 +35,6 @@ import {
   countInTicket,
   emptyPlate,
   hasChoices,
-  kitchenNotes,
   newKey,
   queueNumber,
   ticketItems,
@@ -179,12 +178,12 @@ const PickupCounter = ({ route }) => {
   const charge = async ({ method: paidWith, received, change, printReceipt }) => {
     setBusy(true);
     try {
-      const notes = kitchenNotes(lines);
+      // Each plate's note goes with its line (ticketItems), so the kitchen
+      // sees it under that plate.
       const order = await createWalkInOrder({
         customer,
         items: ticketItems(lines, dishById),
         packs: totals.packs,
-        note: notes.join(" · "),
         payment: { method: paidWith, received, change },
         expectedTotal: amountDue,
         pending,

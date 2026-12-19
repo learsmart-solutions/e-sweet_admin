@@ -25,16 +25,17 @@ import { directPhotoLink } from "./photoLink";
 //   Pickup counter                /counter/orders, confirm-payment
 //   Receipts                      /kitchen/orders/{code}/receipt
 //   Menu and stock                /admin/menu (admins), /menu (everyone else)
+//   Sides and proteins            /admin/option-groups, /admin/options
 //   Store settings                /admin/store
 //   Team invites                  POST /staff/invites
 //   Today's money                 /admin/reports/daily, /counter/totals
 //
 // The API has nothing yet for: the team list, customers, driver locations
-// and drivers' online status, sales over a range of days, and dish options
-// (proteins and extras). Those keep the sample data below, marked
-// "Stand-in", until it does. Some things live only on this device until
-// then: the driver's online switch, their "delivered today" count, pending
-// invites, and the reasons staff give for cancelling.
+// and drivers' online status, and sales over a range of days. Those keep
+// the sample data below, marked "Stand-in", until it does. Some things live
+// only on this device until then: the driver's online switch, their
+// "delivered today" count, pending invites, and the reasons staff give for
+// cancelling.
 //
 // Anything that changes data tells subscribers, so every open page (and the
 // sidebar counts) updates; useRequest does this for you.
@@ -213,6 +214,19 @@ const historyFor = (raw, type) =>
     raw.outForDeliveryAt && { status: "On the way", at: raw.outForDeliveryAt },
   ].filter(Boolean);
 
+// A plate's picks and note, as the board, counter orders and receipts send
+// them ({ options: [{ groupLabel, name }], note }), in one line for the
+// kitchen: "Turkey · Dodo, Moin moin · “Less pepper”". Empty for none.
+export const picksText = (item) => {
+  const byGroup = new Map();
+  (item.options ?? []).forEach((option) => {
+    byGroup.set(option.groupLabel, [...(byGroup.get(option.groupLabel) ?? []), option.name]);
+  });
+  const parts = [...byGroup.values()].map((names) => names.join(", "));
+  if (item.note?.trim()) parts.push(`“${item.note.trim()}”`);
+  return parts.join(" · ");
+};
+
 // A BoardOrder (or the board order a move answers with) in the page shape.
 const toOrder = (raw) => {
   const type = raw.fulfilmentType;
@@ -240,7 +254,7 @@ const toOrder = (raw) => {
       id: `${raw.code}-${index}`,
       qty: item.quantity,
       name: item.name,
-      options: "",
+      options: picksText(item),
       price: null,
     })),
     note: raw.kitchenNote ?? "",
@@ -577,7 +591,14 @@ export const createWalkInOrder = async ({ customer, items, note, payment, expect
       method: "POST",
       headers: { "Idempotency-Key": newIdempotencyKey() },
       body: {
-        items: items.map((item) => ({ menuItemId: item.menuItemId, quantity: item.qty })),
+        // A plate's picks and note go with its line; the API checks them
+        // against the dish's groups and prices the plate.
+        items: items.map((item) => ({
+          menuItemId: item.menuItemId,
+          quantity: item.qty,
+          ...(item.optionIds?.length ? { optionIds: item.optionIds } : {}),
+          ...(item.note?.trim() ? { note: item.note.trim().slice(0, 140) } : {}),
+        })),
         ...(name ? { customerName: name } : {}),
         ...(phone ? { phone } : {}),
         ...(note?.trim() ? { kitchenNote: note.trim().slice(0, 300) } : {}),
@@ -634,7 +655,7 @@ export const createWalkInOrder = async ({ customer, items, note, payment, expect
       id: `${order.code}-${index}`,
       qty: item.quantity,
       name: item.name,
-      options: "",
+      options: picksText(item),
       price: nairaFromKobo(item.lineTotalKobo),
     })),
     ...counterMoney.get(order.code),
@@ -672,7 +693,7 @@ export const fetchCounterTotals = async (date = lagosToday()) => {
 // order's prices come from. A receipt:
 //   { id, code, type, walkIn, status, cancelled, date, callNumber,
 //     customer: { name, phone }, address, landmark, note, servedBy,
-//     items: [{ id, qty, name, unitPrice, lineTotal, image }],
+//     items: [{ id, qty, name, unitPrice, lineTotal, options, image }],
 //     subtotal, packCount, packPrice, packs, deliveryFee, discount, total,
 //     payment: { online, channel, reference, cardLast4, cashReceived, change } }
 
@@ -703,6 +724,7 @@ const toReceipt = (raw) => {
       name: item.name,
       unitPrice: nairaFromKobo(item.unitPriceKobo),
       lineTotal: nairaFromKobo(item.lineTotalKobo),
+      options: picksText(item),
       image: images.get(item.menuItemId) ?? null,
     })),
     subtotal: nairaFromKobo(raw.subtotalKobo),
@@ -741,17 +763,102 @@ export const fetchReceipt = async (id) => {
 // may change it; everyone else reads the public GET /menu. A dish:
 //   { id, slug, name, description, category, categoryId, price, image,
 //     badge, needsPack, stock: "in-stock" | "sold-out" | "hidden",
-//     proteins: [], extras: [] }
+//     optionGroups, optionGroupIds, proteins, extras, proteinRule, sideRule }
 // "hidden" is an archived item: it leaves the menu until it's restored.
-// The API has no dish options yet, so proteins and extras are always empty.
+//
+// Plate options (e-sweet-backend: catalog module, plate-options research):
+// the owner keeps a few shared groups, such as Protein (pick 1) and Sides
+// (up to 3), each with its options and their add-on prices, and turns
+// groups on for each dish. Marking Turkey sold out covers every dish.
+//   optionGroups  the groups the dish offers, in order, without archived
+//                 options: [{ id, slug, label, min, max,
+//                 options: [{ id, name, price, stock }] }]
+//                 (min 0 = optional, max null = no limit; price in naira,
+//                 added to the dish's)
+//   proteins      the Protein group's options, and `extras` every other
+//                 group's, which is how the till and Overview read them;
+//                 proteinRule and sideRule are their { min, max }.
+// The till sends the picks' ids with each plate, and the API checks them
+// against each group's min and max (OPTIONS_INVALID) and prices the plate.
 
 // Category names for the dish form and the filters: the API's, once the
 // menu has loaded (before that, the sample list).
 export let MENU_CATEGORIES = CATEGORIES;
 let categoryIds = new Map(); // name → id (admins only)
 let menuCache = null;
+let groupsCache = []; // admins: every option group, archived ones included
 
 const stockOf = (item) => (item.archived ? "hidden" : item.soldOutToday ? "sold-out" : "in-stock");
+
+// An option as the admin endpoints answer it (archived, soldOutToday) or as
+// the public menu does (available).
+const optionStockOf = (option) =>
+  option.archived
+    ? "hidden"
+    : option.soldOutToday || option.available === false
+      ? "sold-out"
+      : "in-stock";
+
+const bySortOrder = (a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0);
+
+const toOption = (option) => ({
+  id: option.id,
+  slug: option.slug ?? null,
+  name: option.name,
+  price: nairaFromKobo(option.priceKobo),
+  sortOrder: option.sortOrder ?? 0,
+  stock: optionStockOf(option),
+});
+
+const toGroup = (group) => ({
+  id: group.id,
+  slug: group.slug,
+  label: group.label,
+  min: group.min,
+  max: group.max,
+  archived: Boolean(group.archived),
+  // Admins: every option, archived ones included. Public: on sale today.
+  options: [...group.options].sort(bySortOrder).map(toOption),
+  // Admins only: the dishes that offer this group.
+  dishIds: group.menuItemIds ?? [],
+});
+
+/** Protein is the group customers pick their meat or fish from. */
+export const isProteinGroup = (group) =>
+  group.slug === "protein" || /protein/i.test(group.label ?? "");
+
+// A group's { min, max }, or the combined rule of several (the till shows
+// every non-protein group as one list of sides).
+const ruleOf = (groups) =>
+  groups.length
+    ? {
+        min: groups.reduce((sum, group) => sum + group.min, 0),
+        max: groups.some((group) => group.max === null)
+          ? null
+          : groups.reduce((sum, group) => sum + group.max, 0),
+      }
+    : null;
+
+// The dish's choices, from the groups it offers (in order).
+const withChoices = (dish, groups) => {
+  const live = groups
+    .filter((group) => !group.archived)
+    .map(({ dishIds: _dishIds, archived: _archived, ...group }) => ({
+      ...group,
+      options: group.options.filter((option) => option.stock !== "hidden"),
+    }));
+  const protein = live.find(isProteinGroup) ?? null;
+  const others = live.filter((group) => group !== protein);
+  return {
+    ...dish,
+    optionGroups: live,
+    optionGroupIds: live.map((group) => group.id),
+    proteins: protein?.options ?? [],
+    extras: others.flatMap((group) => group.options),
+    proteinRule: protein ? { min: protein.min, max: protein.max } : null,
+    sideRule: ruleOf(others),
+  };
+};
 
 const toDish = (item, category) => ({
   id: item.id,
@@ -766,12 +873,23 @@ const toDish = (item, category) => ({
   badge: item.badge,
   needsPack: item.needsPack ?? category?.name !== "Drinks",
   stock: stockOf(item),
-  proteins: [],
-  extras: [],
 });
 
+// GET /admin/option-groups. An API from before plate options (404) has
+// none, so the menu still loads there.
+const loadOptionGroups = async () => {
+  try {
+    const { groups } = await apiRequest("/admin/option-groups");
+    groupsCache = groups.map(toGroup);
+  } catch (error) {
+    if (!(error instanceof ApiError && error.status === 404)) throw error;
+    groupsCache = [];
+  }
+  return groupsCache;
+};
+
 const loadAdminMenu = async () => {
-  const menu = await apiRequest("/admin/menu");
+  const [menu, groups] = await Promise.all([apiRequest("/admin/menu"), loadOptionGroups()]);
   const categories = [...menu.categories].sort((a, b) => a.sortOrder - b.sortOrder);
   const byId = new Map(categories.map((category) => [category.id, category]));
   categoryIds = new Map(categories.map((category) => [category.name, category.id]));
@@ -781,7 +899,8 @@ const loadAdminMenu = async () => {
     // An archived category takes its items off the menu too.
     .map((item) => {
       const category = byId.get(item.categoryId);
-      return toDish(category?.archived ? { ...item, archived: true } : item, category);
+      const dish = toDish(category?.archived ? { ...item, archived: true } : item, category);
+      return withChoices(dish, orderGroups(groups.filter((group) => group.dishIds.includes(item.id))));
     });
 };
 
@@ -789,7 +908,9 @@ const loadPublicMenu = async () => {
   const [menu] = await Promise.all([apiRequest("/menu"), fetchStore().catch(() => null)]);
   MENU_CATEGORIES = menu.categories.map((category) => category.name);
   return menu.categories.flatMap((category) =>
-    category.items.map((item) => toDish(item, category)),
+    category.items.map((item) =>
+      withChoices(toDish(item, category), (item.optionGroups ?? []).map(toGroup)),
+    ),
   );
 };
 
@@ -826,16 +947,11 @@ export const setDishStock = async (id, stock) => {
   return { ...(dish ?? { id }), stock };
 };
 
-// Options running out (chicken, coleslaw): the API has no dish options yet.
-export const setOptionStock = async () => {
-  throw new Error("Choices aren't on the live menu yet.");
-};
-
 // Adds a dish (no `id`) or saves changes to one. Stock and hiding go
-// through setDishStock.
+// through setDishStock, its sides and proteins through setDishOptionGroups.
 //   dish: { id?, name, description, category, price, image, needsPack? }
 // `image` is an https link (uploads come later), or null for no photo.
-export const saveDish = async (dish) => {
+export const saveDish = async (dish, { quiet = false } = {}) => {
   const name = dish.name.trim();
   if (!name) throw new ValidationError("name", "Add the dish name.");
   const categoryId = categoryIds.get(dish.category);
@@ -860,7 +976,7 @@ export const saveDish = async (dish) => {
     const { item } = dish.id
       ? await apiRequest(`/admin/menu-items/${encodeURIComponent(dish.id)}`, { method: "PATCH", body })
       : await apiRequest("/admin/menu-items", { method: "POST", body });
-    changed();
+    if (!quiet) changed();
     return toDish(item, { id: categoryId, name: dish.category });
   } catch (error) {
     // CONFLICT is a name already on the menu, or a category that has been
@@ -870,6 +986,151 @@ export const saveDish = async (dish) => {
     }
     throw asValidation(error, { priceKobo: "price", categoryId: "category" });
   }
+};
+
+// ── Sides and proteins (plate options) ──────────────────────────────────
+//
+// Admins only: every route below is the admin's. Attendants and chefs see
+// the groups through the public menu, read-only.
+
+/** The categories whose dishes come as a plate with sides and a protein. */
+export const PLATE_CATEGORIES = ["Rice & Pasta", "Swallow & Soup"];
+const plateKey = (name) => (name ?? "").toLowerCase().replace(/\band\b/g, "&").replace(/[^a-z&]/g, "");
+const PLATE_KEYS = new Set(PLATE_CATEGORIES.map(plateKey));
+export const isPlateCategory = (name) => PLATE_KEYS.has(plateKey(name));
+
+// The groups first offered, as the owner asked: one protein, up to 3 sides.
+// Both rules can be changed afterwards.
+export const STARTER_GROUPS = [
+  { slug: "protein", label: "Protein", min: 1, max: 1 },
+  { slug: "sides", label: "Sides", min: 0, max: 3 },
+];
+
+// Protein first, then the rest in the owner's list order: the order the
+// customer sees them in.
+const orderGroups = (groups) => {
+  const order = new Map(groupsCache.map((group, index) => [group.id, index]));
+  return [...groups].sort(
+    (a, b) =>
+      Number(isProteinGroup(b)) - Number(isProteinGroup(a)) ||
+      (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0),
+  );
+};
+
+/** Admins: every group with every option (archived ones included). */
+export const fetchOptionGroups = async () => copy(await loadOptionGroups());
+
+const groupPath = (id) => `/admin/option-groups/${encodeURIComponent(id)}`;
+const optionPath = (id) => `/admin/options/${encodeURIComponent(id)}`;
+
+// A name already used, as a field error, like the dish form's.
+const asOptionError = (error, nameField = "name") => {
+  if (error instanceof ApiError && error.code === "CONFLICT") {
+    return new ValidationError(nameField, error.message);
+  }
+  return asValidation(error, { priceKobo: "price", label: "label" });
+};
+
+/** Creates the starter groups that are missing (by slug). */
+export const setUpPlateGroups = async () => {
+  const have = new Set(groupsCache.map((group) => group.slug));
+  try {
+    for (const group of STARTER_GROUPS) {
+      if (!have.has(group.slug)) {
+        await apiRequest("/admin/option-groups", { method: "POST", body: group });
+      }
+    }
+  } finally {
+    changed();
+  }
+};
+
+/** A group's name and rule: { label?, min?, max? } (max null = no limit). */
+export const saveOptionGroup = async (id, patch) => {
+  try {
+    const { group } = await apiRequest(groupPath(id), { method: "PATCH", body: patch });
+    changed();
+    return toGroup(group);
+  } catch (error) {
+    throw asOptionError(error, "label");
+  }
+};
+
+/** Adds a choice to a group: { name, price } (naira, 0 for no extra cost). */
+export const addOption = async (groupId, { name, price }) => {
+  const group = groupsCache.find((entry) => entry.id === groupId);
+  const sortOrder = Math.max(-1, ...(group?.options ?? []).map((option) => option.sortOrder)) + 1;
+  try {
+    const { option } = await apiRequest(`${groupPath(groupId)}/options`, {
+      method: "POST",
+      body: { name: name.trim(), priceKobo: koboFromNaira(price), sortOrder },
+    });
+    changed();
+    return toOption(option);
+  } catch (error) {
+    throw asOptionError(error);
+  }
+};
+
+/** Renames a choice or changes its price. Placed orders keep theirs. */
+export const saveOption = async (id, { name, price }) => {
+  try {
+    const { option } = await apiRequest(optionPath(id), {
+      method: "PATCH",
+      body: { name: name.trim(), priceKobo: koboFromNaira(price) },
+    });
+    changed();
+    return toOption(option);
+  } catch (error) {
+    throw asOptionError(error);
+  }
+};
+
+// stock: "in-stock" | "sold-out" (until Lagos midnight, on every dish) |
+// "hidden" (removed: archived, off every dish until it's restored).
+export const setOptionStock = async (id, stock) => {
+  const option = groupsCache.flatMap((group) => group.options).find((entry) => entry.id === id);
+  if (stock === "hidden") {
+    await apiRequest(`${optionPath(id)}/archive`, { method: "POST" });
+  } else {
+    if (option?.stock === "hidden") await apiRequest(`${optionPath(id)}/restore`, { method: "POST" });
+    await apiRequest(`${optionPath(id)}/sold-out`, { method: stock === "sold-out" ? "PUT" : "DELETE" });
+  }
+  changed();
+  return { ...(option ?? { id }), stock };
+};
+
+/** The groups a dish offers (replaces its list; [] takes them all off). */
+export const setDishOptionGroups = async (dishId, groupIds, { quiet = false } = {}) => {
+  const ordered = orderGroups(
+    groupIds.map((id) => groupsCache.find((group) => group.id === id) ?? { id }),
+  ).map((group) => group.id);
+  try {
+    await apiRequest(`/admin/menu-items/${encodeURIComponent(dishId)}/option-groups`, {
+      method: "PUT",
+      body: { groupIds: ordered },
+    });
+  } finally {
+    if (!quiet) changed();
+  }
+};
+
+// Turns one group on (or off) for several dishes, keeping their other
+// groups. Resolves with how many dishes changed.
+export const setGroupOnDishes = async (groupId, dishIds, on) => {
+  let count = 0;
+  try {
+    for (const dishId of dishIds) {
+      const current = groupsCache.filter((group) => group.dishIds.includes(dishId)).map((group) => group.id);
+      if (current.includes(groupId) === on) continue;
+      const next = on ? [...current, groupId] : current.filter((id) => id !== groupId);
+      await setDishOptionGroups(dishId, next, { quiet: true });
+      count += 1;
+    }
+  } finally {
+    changed();
+  }
+  return count;
 };
 
 // ── Today's money ───────────────────────────────────────────────────────

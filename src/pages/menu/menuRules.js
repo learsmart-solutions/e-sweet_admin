@@ -52,32 +52,60 @@ export const menuSummary = (menu) => {
     .join(" · ");
 };
 
-// Every protein and extra on the menu, once each, in menu order, with how
-// many dishes offer it: { proteins: [{ id, name, stock, dishCount }], extras }.
-export const menuOptions = (menu) => {
-  const collect = (key) => {
-    const byId = new Map();
-    menu.forEach((dish) => {
-      (dish[key] ?? []).forEach((option) => {
-        const known = byId.get(option.id);
-        if (known) {
-          known.dishCount += 1;
-          if (!isInStock(option)) known.stock = "sold-out";
-        } else {
-          byId.set(option.id, {
-            id: option.id,
-            name: option.name,
-            price: option.price,
-            stock: isInStock(option) ? "in-stock" : "sold-out",
-            dishCount: 1,
-          });
-        }
-      });
+// ── Sides and proteins ──────────────────────────────────────────────────
+
+// The option groups as the menu shows them to staff who can't change them
+// (attendants, chefs): each group once, from the dishes that offer it, with
+// those dishes' ids. Admins get the full list from fetchOptionGroups.
+export const groupsFromMenu = (menu) => {
+  const byId = new Map();
+  menu.forEach((dish) => {
+    (dish.optionGroups ?? []).forEach((group) => {
+      const known = byId.get(group.id);
+      if (known) known.dishIds.push(dish.id);
+      else byId.set(group.id, { ...group, archived: false, dishIds: [dish.id] });
     });
-    return [...byId.values()];
-  };
-  return { proteins: collect("proteins"), extras: collect("extras") };
+  });
+  return [...byId.values()];
 };
+
+// "Required · pick 1", "Required · pick at least 1", "Optional · up to 3".
+export const groupRuleText = ({ min, max }) => {
+  if (min > 0) {
+    if (max === min) return `Required · pick ${min}`;
+    if (max === null) return `Required · pick at least ${min}`;
+    return `Required · pick ${min}–${max}`;
+  }
+  return max === null ? "Optional · pick any" : `Optional · up to ${max}`;
+};
+
+// "Sides" → "side", "Protein" → "protein", for "Add a side".
+export const singularOf = (label) => {
+  const lower = label.trim().toLowerCase();
+  return lower.endsWith("s") && !lower.endsWith("ss") ? lower.slice(0, -1) : lower;
+};
+
+export const MAX_OPTION_NAME = 60;
+export const MAX_GROUP_LABEL = 40;
+
+// The first problem with a choice's name and price, or null.
+//   others: the group's other choices, so a name isn't used twice.
+export const optionProblem = ({ name, price }, others = []) => {
+  const trimmed = name.trim();
+  if (!trimmed) return "Type a name.";
+  if (trimmed.length > MAX_OPTION_NAME) return `Keep the name under ${MAX_OPTION_NAME} characters.`;
+  if (others.some((option) => option.name.trim().toLowerCase() === trimmed.toLowerCase())) {
+    return `${trimmed} is already in this list.`;
+  }
+  const value = String(price).trim() ? parsePrice(price) : 0;
+  if (Number.isNaN(value)) return "Use numbers only for the price, like 500.";
+  if (value > MAX_PRICE) return "That price looks too high. Check it.";
+  return null;
+};
+
+// The dishes a group can go on: plate dishes still on the menu.
+export const plateDishes = (menu, isPlateCategory) =>
+  menu.filter((dish) => dish.stock !== "hidden" && isPlateCategory(dish.category));
 
 // ── The dish form ───────────────────────────────────────────────────────
 
@@ -90,20 +118,6 @@ export const parsePrice = (text) => {
 const naira = new Intl.NumberFormat("en-NG", { maximumFractionDigits: 0 });
 export const priceText = (price) => (Number.isFinite(price) ? naira.format(price) : "");
 
-let keyCount = 0;
-const newKey = () => {
-  keyCount += 1;
-  return `option-${keyCount}`;
-};
-
-const toFormOption = (option) => ({
-  key: newKey(),
-  id: option.id,
-  name: option.name,
-  price: priceText(option.price),
-  stock: isInStock(option) ? "in-stock" : "sold-out",
-});
-
 export const emptyForm = () => ({
   id: null,
   name: "",
@@ -112,8 +126,8 @@ export const emptyForm = () => ({
   description: "",
   image: null,
   stock: "in-stock",
-  proteins: [],
-  extras: [],
+  // The sides and proteins groups this dish offers.
+  groupIds: [],
 });
 
 export const formFromDish = (dish) => ({
@@ -124,61 +138,28 @@ export const formFromDish = (dish) => ({
   description: dish.description ?? "",
   image: dish.image ?? null,
   stock: dish.stock,
-  proteins: (dish.proteins ?? []).map(toFormOption),
-  extras: (dish.extras ?? []).map(toFormOption),
+  groupIds: dish.optionGroupIds ?? [],
 });
 
 // What saveDish() takes. Only call it on a form with no errors.
-export const dishFromForm = (form) => {
-  const toOption = (option) => ({
-    id: option.id,
-    name: option.name.trim(),
-    price: parsePrice(option.price || "0"),
-    stock: option.stock,
-  });
-  return {
-    id: form.id ?? undefined,
-    name: form.name.trim(),
-    category: form.category,
-    price: parsePrice(form.price),
-    description: form.description.trim(),
-    image: form.image,
-    proteins: form.proteins.map(toOption),
-    extras: form.extras.map(toOption),
-  };
-};
+export const dishFromForm = (form) => ({
+  id: form.id ?? undefined,
+  name: form.name.trim(),
+  category: form.category,
+  price: parsePrice(form.price),
+  description: form.description.trim(),
+  image: form.image,
+  groupIds: [...form.groupIds].sort(),
+});
+
+// Whether saving should change which groups the dish offers.
+export const groupsChanged = (form, original) =>
+  JSON.stringify([...form.groupIds].sort()) !== JSON.stringify([...original.groupIds].sort());
 
 // Compares what saving would send, so typing "3500" over "3,500" isn't
 // counted as a change.
 export const isDirty = (form, original) =>
   JSON.stringify(dishFromForm(form)) !== JSON.stringify(dishFromForm(original));
-
-// A new protein or extra typed on a dish. If the menu already has one with
-// that name it reuses its id and stock, so "Chicken" sold out on the
-// Proteins & extras card covers this dish too. Otherwise id is null and
-// saveDish() picks one that no other option on the menu uses, so "Goat"
-// can't take the id of "Goat meat" and share its stock.
-export const newOption = (name, price, known = []) => {
-  const trimmed = name.trim();
-  const match = known.find((option) => option.name.toLowerCase() === trimmed.toLowerCase());
-  return {
-    key: newKey(),
-    id: match?.id ?? null,
-    name: match?.name ?? trimmed,
-    price,
-    stock: match?.stock ?? "in-stock",
-  };
-};
-
-// The first problem with a new option's name, or null.
-export const optionNameError = (name, list) => {
-  const trimmed = name.trim();
-  if (!trimmed) return "Type a name.";
-  if (list.some((option) => option.name.trim().toLowerCase() === trimmed.toLowerCase())) {
-    return `${trimmed} is already on this dish.`;
-  }
-  return null;
-};
 
 const priceError = (text, { allowZero }) => {
   const value = parsePrice(text);
@@ -189,8 +170,8 @@ const priceError = (text, { allowZero }) => {
   return null;
 };
 
-// { name, category, price, description, options: { [key]: message } };
-// empty when the form can be saved.
+// { name, category, price, description, image }; empty when the form can
+// be saved.
 export const validateDish = (form) => {
   const errors = {};
   const name = form.name.trim();
@@ -206,13 +187,7 @@ export const validateDish = (form) => {
   if (form.image && !form.image.startsWith("blob:") && !/^https:\/\/\S+$/.test(form.image)) {
     errors.image = "Use a link that starts with https://.";
   }
-  const options = {};
-  [...form.proteins, ...form.extras].forEach((option) => {
-    const problem = priceError(option.price, { allowZero: true });
-    if (problem) options[option.key] = problem;
-  });
-  if (Object.keys(options).length) errors.options = options;
   return errors;
 };
 
-export const FIELD_ORDER = ["name", "category", "price", "description", "image", "options"];
+export const FIELD_ORDER = ["name", "category", "price", "description", "image"];

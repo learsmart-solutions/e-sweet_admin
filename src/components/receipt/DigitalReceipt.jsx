@@ -82,6 +82,7 @@ const DigitalReceipt = ({ receipt, ref }) => {
                 <span className="block text-sm font-semibold">
                   {item.qty}× {item.name}
                 </span>
+                {item.options && <span className="block text-[12px] text-muted">{item.options}</span>}
                 {item.qty > 1 && (
                   <span className="block text-[12px] text-muted">{formatNaira(item.unitPrice)} each</span>
                 )}
