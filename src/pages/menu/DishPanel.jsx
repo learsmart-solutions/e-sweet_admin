@@ -5,6 +5,7 @@ import Toast from "../../components/ui/Toast";
 import { buttonStyles } from "../../components/buttonStyles";
 import { MENU_CATEGORIES, ValidationError, saveDish, setDishStock } from "../../lib/api";
 import { ApiError, OfflineError } from "../../lib/request";
+import { directPhotoLink, driveFileId } from "../../lib/photoLink";
 
 // The live menu has no proteins or extras yet, and photos are https links
 // (uploads come later). Flip this on when the API takes dish options.
@@ -69,7 +70,7 @@ const InfoIcon = () => (
 
 // The square photo on the left. A picked file shows straight away; the real
 // API will upload it when the dish is saved.
-const PhotoPicker = ({ image, name, onPick, error, errorId }) => {
+const PhotoPicker = ({ image, name, onPick, onBroken, error, errorId }) => {
   const inputRef = useRef(null);
   return (
     <div className="flex w-[104px] shrink-0 flex-col gap-1.5">
@@ -83,7 +84,13 @@ const PhotoPicker = ({ image, name, onPick, error, errorId }) => {
       >
         {image ? (
           <>
-            <img src={image} alt="" className="size-full object-cover" />
+            <img
+              src={image}
+              alt=""
+              referrerPolicy="no-referrer"
+              onError={() => onBroken(image)}
+              className="size-full object-cover"
+            />
             <span className="absolute inset-x-0 bottom-0 bg-ink/70 py-1 text-[11px] font-bold text-cream-light opacity-0 transition group-hover:opacity-100 group-focus-visible:opacity-100">
               Change photo
             </span>
@@ -327,6 +334,8 @@ const DishPanel = ({ dish, known, onClose, onDone, onStockChanged }) => {
   const [form, setForm] = useState(original);
   const [errors, setErrors] = useState({});
   const [photoError, setPhotoError] = useState(null);
+  // The photo link that failed to load, so the field can say why.
+  const [brokenPhoto, setBrokenPhoto] = useState(null);
   const [saving, setSaving] = useState(false);
   const [hiding, setHiding] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
@@ -433,6 +442,13 @@ const DishPanel = ({ dish, known, onClose, onDone, onStockChanged }) => {
   };
 
   const hidden = form.stock === "hidden";
+  const preview = /^(https|blob):/.test(form.image ?? "") ? directPhotoLink(form.image) : null;
+  const photoBroken = Boolean(preview) && brokenPhoto === preview;
+  const photoHint = photoBroken
+    ? driveFileId(form.image ?? "") || preview.startsWith("https://lh3.googleusercontent.com/d/")
+      ? 'Couldn\'t load that photo. In Google Drive, set Share → General access to "Anyone with the link".'
+      : "Couldn't load a photo from that link. Use a link to the image itself (right-click the photo → Copy image address)."
+    : null;
   const describe = (field) => (errors[field] ? `${idFor(field)}-error` : undefined);
 
   return (
@@ -486,9 +502,10 @@ const DishPanel = ({ dish, known, onClose, onDone, onStockChanged }) => {
         <form id={idFor("form")} noValidate onSubmit={save} className="flex flex-col gap-4">
           <div className="flex gap-3.5">
             <PhotoPicker
-              image={/^(https|blob):/.test(form.image ?? "") ? form.image : null}
+              image={preview}
               name={form.name}
               onPick={pickPhoto}
+              onBroken={setBrokenPhoto}
               error={photoError}
               errorId={idFor("photo-error")}
             />
@@ -598,14 +615,29 @@ const DishPanel = ({ dish, known, onClose, onDone, onStockChanged }) => {
                 setPhotoError(null);
                 update("image", event.target.value.trim() || null);
               }}
+              onBlur={() => {
+                // Show the link that will be saved: a Drive share link
+                // becomes a link to the image itself.
+                if (form.image && !form.image.startsWith("blob:")) {
+                  update("image", directPhotoLink(form.image));
+                }
+              }}
               aria-invalid={Boolean(errors.image)}
-              aria-describedby={describe("image") ?? idFor("image-hint")}
+              aria-describedby={
+                describe("image") ?? (photoHint ? idFor("image-broken") : idFor("image-hint"))
+              }
               className={`${inputClass(Boolean(errors.image))} h-12`}
             />
             <FieldError id={`${idFor("image")}-error`}>{errors.image}</FieldError>
-            {!errors.image && (
+            {!errors.image && photoHint && (
+              <p id={idFor("image-broken")} role="status" className="text-xs font-semibold text-tomato">
+                {photoHint}
+              </p>
+            )}
+            {!errors.image && !photoHint && (
               <p id={idFor("image-hint")} className="text-xs text-muted">
-                An https link to the photo. Leave it empty for no photo.
+                An https link to the photo, or a Google Drive share link. Leave it empty for no
+                photo.
               </p>
             )}
           </div>
