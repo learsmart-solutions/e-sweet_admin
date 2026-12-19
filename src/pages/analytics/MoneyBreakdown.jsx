@@ -10,7 +10,7 @@ const CATEGORY_STYLE = {
   Sides: { label: "Sides", bar: "bg-sky" },
   Drinks: { label: "Drinks", bar: "bg-ink" },
 };
-const PAYMENT_BAR = { online: "bg-leaf", cash: "bg-sun", pos: "bg-ink" };
+const PAYMENT_BAR = { online: "bg-leaf", cash: "bg-sun", transfer: "bg-sky", pos: "bg-ink" };
 
 const Heading = ({ children }) => (
   <h3 className="text-[11px] font-bold tracking-[0.06em] text-muted uppercase">{children}</h3>
@@ -48,7 +48,7 @@ const MoneyBreakdown = ({ report }) => (
         ))}
       </div>
       <ul className="flex flex-wrap gap-x-4 gap-y-1.5 text-xs">
-        {report.payments.map((payment) => (
+        {report.payments.filter((payment) => payment.share > 0).map((payment) => (
           <li key={payment.method} className="flex items-center gap-1.5">
             <span aria-hidden="true" className={`size-2.5 rounded-sm ${PAYMENT_BAR[payment.method]}`} />
             <span className="text-muted">{payment.label}</span>
