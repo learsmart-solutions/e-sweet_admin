@@ -13,6 +13,7 @@ import { CUSTOMERS, RIDERS, TEAM } from "../data/people";
 import { KITCHEN, RIDER_START } from "../data/places";
 import { HISTORY_DAYS, salesBetween } from "../data/sales";
 import { buildSalesReport, exportRows, parseDay, periodFor } from "./salesReport";
+import { directPhotoLink } from "./photoLink";
 
 // Every page reads and changes data through these functions only. Most of
 // them call the e'sweet API (e-sweet-backend, through lib/request.js) and
@@ -760,7 +761,8 @@ const toDish = (item, category) => ({
   category: category?.name ?? item.category ?? "Other",
   categoryId: item.categoryId ?? category?.id ?? null,
   price: nairaFromKobo(item.priceKobo),
-  image: item.image,
+  // Older dishes may have a Drive share link saved; show the photo anyway.
+  image: directPhotoLink(item.image),
   badge: item.badge,
   needsPack: item.needsPack ?? category?.name !== "Drinks",
   stock: stockOf(item),
@@ -841,7 +843,7 @@ export const saveDish = async (dish) => {
   if (!Number.isInteger(dish.price) || dish.price <= 0) {
     throw new ValidationError("price", "Enter the price in naira.");
   }
-  const image = dish.image || null;
+  const image = directPhotoLink(dish.image?.trim()) || null;
   if (image && !image.startsWith("https://")) {
     throw new ValidationError("image", "Use a link that starts with https://.");
   }
