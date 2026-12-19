@@ -1,4 +1,4 @@
-import { formatNaira } from "./format";
+import { formatNaira, formatNairaKobo } from "./format";
 
 // What the two receipts (Figma "Part 4 · Receipts", 619:16363 and
 // 619:16819) say, from a receipt as lib/api.js fetchReceipt returns it.
@@ -105,7 +105,7 @@ export const statusLine = (receipt) =>
   `${receipt.type === "delivery" ? "DELIVERY" : "PICKUP"} · ${receipt.cancelled ? "CANCELLED" : "PAID"}`;
 
 // The money rows both receipts share, in order. Rows that don't apply
-// (no packs, no delivery fee, no discount) are left out. Delivery is free
+// (no packs, no delivery fee, no discount, no service fee) are left out. Delivery is free
 // for now (Store settings → Delivery fee ₦0), so its row only shows if a
 // fee is charged again.
 export const moneyRows = (receipt, { long = false } = {}) =>
@@ -118,20 +118,25 @@ export const moneyRows = (receipt, { long = false } = {}) =>
     receipt.type === "delivery" &&
       receipt.deliveryFee > 0 && { label: "Delivery fee", amount: receipt.deliveryFee },
     receipt.discount > 0 && { label: "Discount", amount: receipt.discount, minus: true },
+    serviceFee(receipt) && { label: "Service fee", amount: serviceFee(receipt) },
   ].filter(Boolean);
 
-// "Service fee": what Paystack kept from an online payment, or null. It's
-// e'sweet's cost, not the customer's, so only staff see it: on screen,
-// under the total, with how it was paid. Printing and the PDF leave it out
-// (data-staff-only, lib/print), and so does the WhatsApp text.
+// "Service fee": Paystack's fee on an online payment, or null. The
+// customer pays it (Paystack's "customer pays fees" setting), so their card
+// was charged the order total plus this.
 export const serviceFee = (receipt) => {
   const fees = receipt.payment?.online ? receipt.payment.fees : null;
   return fees > 0 ? fees : null;
 };
 
-// A money row's amount: "₦600", or "−₦500" for a discount. `format` is
-// formatNaira, or formatAmount for the thermal receipt's plain figures.
-export const rowAmount = (row, format = formatNaira) => `${row.minus ? "−" : ""}${format(row.amount)}`;
+// What the customer paid: the order total, plus the service fee on an
+// online payment. It can carry kobo, so show it with formatNairaKobo.
+export const totalPaid = (receipt) => receipt.total + (serviceFee(receipt) ?? 0);
+
+// A money row's amount: "₦600", "₦212.50", or "−₦500" for a discount.
+// `format` is formatNairaKobo, or formatAmountKobo for the thermal
+// receipt's plain figures.
+export const rowAmount = (row, format = formatNairaKobo) => `${row.minus ? "−" : ""}${format(row.amount)}`;
 
 // The receipt as a WhatsApp message, for "Send on WhatsApp".
 export const receiptText = (receipt) =>
@@ -142,7 +147,7 @@ export const receiptText = (receipt) =>
     ...receipt.items.map((item) => `${item.qty}× ${item.name} — ${formatNaira(item.lineTotal)}`),
     "",
     ...moneyRows(receipt, { long: true }).map((row) => `${row.label}: ${rowAmount(row)}`),
-    `*${receipt.cancelled ? "Total" : "Total paid"}: ${formatNaira(receipt.total)}*`,
+    `*${receipt.cancelled ? "Total" : "Total paid"}: ${formatNairaKobo(totalPaid(receipt))}*`,
     paymentSummary(receipt),
     "",
     "Your belle go thank you!",
