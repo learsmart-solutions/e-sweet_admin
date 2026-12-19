@@ -1,3 +1,4 @@
+import { needsPack } from "../../lib/packs";
 // Plain rules for Menu and stock, kept apart from the screens so they're
 // easy to read and test.
 
@@ -116,6 +117,27 @@ export const parsePrice = (text) => {
 };
 
 const naira = new Intl.NumberFormat("en-NG", { maximumFractionDigits: 0 });
+// ── Take-away packs, per category ────────────────────────────────────────
+//
+// The API keeps needsPack on each dish; a category's setting is what its
+// dishes agree on. exceptId leaves out the dish being edited.
+
+// { state: "on" | "off" | "mixed" | null (no dishes), on, total }
+export const categoryPacks = (dishes, category, exceptId = null) => {
+  const inCategory = dishes.filter((dish) => dish.category === category && dish.id !== exceptId);
+  const on = inCategory.filter((dish) => dish.needsPack !== false).length;
+  const total = inCategory.length;
+  const state = !total ? null : on === total ? "on" : on === 0 ? "off" : "mixed";
+  return { state, on, total };
+};
+
+// Whether a dish put in this category takes a pack: what the category's
+// dishes do, or (none yet, or mixed) the usual rule, every dish but drinks.
+export const categoryNeedsPack = (dishes, category, exceptId = null) => {
+  const { state } = categoryPacks(dishes, category, exceptId);
+  return state === "on" ? true : state === "off" ? false : needsPack(category);
+};
+
 export const priceText = (price) => (Number.isFinite(price) ? naira.format(price) : "");
 
 export const emptyForm = () => ({
