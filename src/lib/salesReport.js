@@ -9,7 +9,7 @@ export const KITCHEN_HOURS = [9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]
 // Figma "By hour": the lunch and dinner rushes are red.
 export const RUSH_HOURS = [12, 13, 18, 19];
 
-export const PAYMENT_LABELS = { online: "Online", cash: "Cash", pos: "POS" };
+export const PAYMENT_LABELS = { online: "Online", cash: "Cash", transfer: "Transfer", pos: "POS" };
 const TYPE_LABELS = { delivery: "Delivery", pickup: "Pickup" };
 
 const startOfDay = (date) => {
@@ -114,7 +114,14 @@ const sharesOf = (values) => {
   return floors;
 };
 
-export const buildSalesReport = (period, orders, previousOrders) => {
+// menu: { dishes, categories } from the live menu; the sample menu if left
+// out. A sale's category is its dish's category on the menu now.
+export const buildSalesReport = (
+  period,
+  orders,
+  previousOrders,
+  { dishes = MENU, categories: categoryNames = CATEGORIES } = {},
+) => {
   const current = totals(orders);
   const previous = totals(previousOrders);
 
@@ -139,12 +146,15 @@ export const buildSalesReport = (period, orders, previousOrders) => {
     orders: Math.round(orders.filter((order) => new Date(order.placedAt).getHours() === hour).length / daysSoFar),
   }));
 
-  const items = orders.flatMap((order) => order.items);
-  const categoryRevenue = CATEGORIES.map((category) =>
+  const dishById = new Map(dishes.map((dish) => [dish.id, dish]));
+  const items = orders
+    .flatMap((order) => order.items)
+    .map((item) => ({ ...item, category: dishById.get(item.dishId)?.category ?? item.category }));
+  const categoryRevenue = categoryNames.map((category) =>
     items.filter((item) => item.category === category).reduce((sum, item) => sum + item.price, 0),
   );
   const categoryShares = sharesOf(categoryRevenue);
-  const categories = CATEGORIES.map((name, index) => ({ name, share: categoryShares[index] }));
+  const categories = categoryNames.map((name, index) => ({ name, share: categoryShares[index] }));
 
   const methods = Object.keys(PAYMENT_LABELS);
   const paymentShares = sharesOf(
@@ -159,7 +169,7 @@ export const buildSalesReport = (period, orders, previousOrders) => {
   }));
 
   const itemRevenue = items.reduce((sum, item) => sum + item.price, 0);
-  const products = MENU.map((dish) => {
+  const products = dishes.map((dish) => {
     const lines = items.filter((item) => item.dishId === dish.id);
     const units = lines.reduce((sum, item) => sum + item.qty, 0);
     const revenue = lines.reduce((sum, item) => sum + item.price, 0);
@@ -176,8 +186,12 @@ export const buildSalesReport = (period, orders, previousOrders) => {
       revenue,
       share: itemRevenue ? Math.round((revenue / itemRevenue) * 100) : 0,
       topProtein: topName ? { name: topName, share: Math.round((topUnits / units) * 100) } : null,
+      hidden: dish.stock === "hidden",
     };
-  });
+  })
+    // Archived dishes only when they sold in the period.
+    .filter((product) => !product.hidden || product.units > 0)
+    .map(({ hidden: _hidden, ...product }) => product);
 
   return {
     period: {

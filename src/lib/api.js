@@ -12,6 +12,7 @@ import { ORDERS } from "../data/orders";
 import { CUSTOMERS, RIDERS, TEAM } from "../data/people";
 import { KITCHEN, RIDER_START } from "../data/places";
 import { HISTORY_DAYS, salesBetween } from "../data/sales";
+import { hasSale, logStartedAt, loggedSalesBetween, saveSale } from "./salesLog";
 import { buildSalesReport, exportRows, parseDay, periodFor } from "./salesReport";
 import { directPhotoLink } from "./photoLink";
 
@@ -312,13 +313,16 @@ const loadBoard = () => {
       const stale = board.loaded && movesMade !== movesAtStart;
       if (answer !== NOT_MODIFIED && !stale) {
         const next = new Map(answer.orders.map((raw) => [raw.code, raw]));
+        const left = [];
         if (board.loaded) {
           board.raw.forEach((raw, code) => {
             if (!next.has(code) && !board.finished.has(code)) {
               board.finished.set(code, finishedFromBoard(raw));
+              left.push(code);
             }
           });
         }
+        logSales([...next.keys()], left);
         board.raw = next;
         board.version = answer.version;
         board.loaded = true;
@@ -367,6 +371,8 @@ export const resetStaffData = () => {
   board.loaded = false;
   seen.clear();
   counterMoney.clear();
+  saleLogging.off = false;
+  saleLogging.tried.clear();
   menuCache = null;
   useAdminMenu = true;
   changed();
@@ -415,6 +421,7 @@ const move = async (id, action, body) => {
     board.raw.set(raw.code, raw);
   } else {
     board.raw.delete(raw.code);
+    logSales([], [raw.code]);
     const order = toOrder({ ...raw, cancelReason: body?.reason });
     order.history.push({ status: order.status, at: new Date().toISOString() });
     board.finished.set(raw.code, order);
@@ -755,6 +762,74 @@ export const fetchReceipt = async (id) => {
   // the receipt still works, just with plain tiles.
   if (!menuCache) await fetchMenu().catch(() => {});
   return toReceipt(raw);
+};
+
+// ── Sales log (this device) ─────────────────────────────────────────────
+//
+// Until the API has sales over a range and by dish, Sales analytics reads
+// the sales this device logged (lib/salesLog.js). Each board poll hands
+// over the orders on the board: any not logged yet gets its receipt
+// fetched once and saved as a sale; an order that leaves the board is
+// fetched again, so a cancelled one drops out of the sales. Receipts are
+// for admins and the attendant: for anyone else (403) logging stops.
+
+const RECEIPT_RETRY_MS = 60000; // an order not paid yet is tried again after this
+const saleLogging = { off: false, busy: false, waiting: new Map(), tried: new Map() };
+
+const COUNTER_PAYMENT = { cash: "cash", bank_transfer: "transfer", card: "pos" };
+const saleMethod = (payment) =>
+  payment?.provider === "paystack" ? "online" : (COUNTER_PAYMENT[payment?.channel] ?? "cash");
+
+const toSale = (raw) => ({
+  code: raw.code,
+  placedAt: raw.paidAt ?? raw.placedAt,
+  type: raw.fulfilmentType,
+  payment: saleMethod(raw.payment),
+  items: raw.items.map((item) => ({
+    dishId: item.menuItemId ?? null,
+    name: item.name,
+    category: (menuCache ?? []).find((dish) => dish.id === item.menuItemId)?.category ?? null,
+    protein: (item.options ?? []).find((option) => /protein/i.test(option.groupLabel ?? ""))?.name ?? null,
+    qty: item.quantity,
+    price: nairaFromKobo(item.lineTotalKobo),
+  })),
+  packs: nairaFromKobo(raw.packFeeKobo ?? 0),
+  deliveryFee: nairaFromKobo(raw.deliveryFeeKobo ?? 0),
+  discount: nairaFromKobo(raw.discountKobo ?? 0),
+  total: nairaFromKobo(raw.totalKobo),
+  cancelled: CANCELLED.has(raw.status),
+});
+
+/** Logs the board's new orders (`codes`) and re-reads the ones that left it (`finished`). */
+const logSales = (codes, finished = []) => {
+  if (saleLogging.off) return;
+  codes.forEach((code) => {
+    if (!hasSale(code) && !saleLogging.waiting.has(code)) saleLogging.waiting.set(code, false);
+  });
+  finished.forEach((code) => saleLogging.waiting.set(code, true));
+  if (saleLogging.busy || !saleLogging.waiting.size) return;
+  saleLogging.busy = true;
+  (async () => {
+    if (!menuCache) await fetchMenu().catch(() => {});
+    while (saleLogging.waiting.size && !saleLogging.off) {
+      const [code, again] = saleLogging.waiting.entries().next().value;
+      saleLogging.waiting.delete(code);
+      const lastTry = saleLogging.tried.get(code);
+      if (!again && lastTry && Date.now() - lastTry < RECEIPT_RETRY_MS) continue;
+      saleLogging.tried.set(code, Date.now());
+      try {
+        const raw = await apiRequest(`/kitchen/orders/${encodeURIComponent(code)}/receipt`);
+        saveSale(toSale(raw));
+      } catch (error) {
+        if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
+          saleLogging.off = true;
+        }
+        // Anything else (not paid yet, offline): the next poll tries again.
+      }
+    }
+  })().finally(() => {
+    saleLogging.busy = false;
+  });
 };
 
 // ── Menu ────────────────────────────────────────────────────────────────
@@ -1477,9 +1552,12 @@ export const watchRiderLocations = (onUpdate) => {
   };
 };
 
-// ── Stand-in: sales analytics ───────────────────────────────────────────
+// ── Sales analytics ─────────────────────────────────────────────────────
 // The API has one day's totals (fetchDailyReport), not sales over a range
-// or by product. Sample history for now (src/data/sales.js).
+// or by product. Until it does, the page reads the sales this device logged
+// (see "Sales log" above); with SALES_ON_DEVICE off, the sample history
+// (src/data/sales.js), as in the design review.
+export const SALES_ON_DEVICE = true;
 
 // A custom range is up to 31 days, inside the history we keep.
 export const MAX_CUSTOM_DAYS = 31;
@@ -1503,22 +1581,59 @@ const checkSalesRange = ({ range, from, to }) => {
 const salesFor = (params) => {
   checkSalesRange(params);
   const period = periodFor(params);
+  const between = SALES_ON_DEVICE ? loggedSalesBetween : salesBetween;
   return {
     period,
-    orders: salesBetween(period.start, period.until),
-    previousOrders: salesBetween(period.previousStart, period.previousUntil),
+    orders: between(period.start, period.until),
+    previousOrders: between(period.previousStart, period.previousUntil),
   };
 };
 
-// params: { range: "today" | "7d" | "30d" | "custom", from, to }
-export const fetchSalesReport = (params) =>
-  simulateRequest(() => {
-    const { period, orders, previousOrders } = salesFor(params);
-    return buildSalesReport(period, orders, previousOrders);
-  });
+// The live menu's dishes and categories, so the dishes and categories in
+// the report are the ones on sale (archived dishes only if they sold).
+const salesMenu = async () => {
+  if (!menuCache) await fetchMenu().catch(() => {});
+  return menuCache ? { dishes: menuCache, categories: MENU_CATEGORIES } : undefined;
+};
 
-export const fetchSalesExport = (params) =>
-  simulateRequest(() => {
-    const { period, orders, previousOrders } = salesFor(params);
-    return { report: buildSalesReport(period, orders, previousOrders), rows: exportRows(orders) };
-  }, 2200);
+const deviceReport = async (params) => {
+  const menu = await salesMenu();
+  const { period, orders, previousOrders } = salesFor(params);
+  return { period, orders, report: buildSalesReport(period, orders, previousOrders, menu) };
+};
+
+// params: { range: "today" | "7d" | "30d" | "custom", from, to }
+// The report carries `source`: "device" (with `since`, when this device
+// logged its first sale) or "sample". For today it also carries
+// `serverToday`, the API's own count and revenue, or null if it couldn't
+// be read: the device's numbers miss orders paid while no dashboard here
+// was open.
+export const fetchSalesReport = async (params) => {
+  if (!SALES_ON_DEVICE) {
+    return simulateRequest(() => {
+      const { period, orders, previousOrders } = salesFor(params);
+      return { ...buildSalesReport(period, orders, previousOrders), source: "sample" };
+    });
+  }
+  const [{ report }, serverToday] = await Promise.all([
+    deviceReport(params),
+    params.range === "today" ? fetchDailyReport().catch(() => null) : null,
+  ]);
+  return {
+    ...report,
+    source: "device",
+    since: logStartedAt(),
+    serverToday: serverToday && { orders: serverToday.orders, revenue: serverToday.revenue },
+  };
+};
+
+export const fetchSalesExport = async (params) => {
+  if (!SALES_ON_DEVICE) {
+    return simulateRequest(() => {
+      const { period, orders, previousOrders } = salesFor(params);
+      return { report: buildSalesReport(period, orders, previousOrders), rows: exportRows(orders) };
+    }, 2200);
+  }
+  const { orders, report } = await deviceReport(params);
+  return { report, rows: exportRows(orders) };
+};
