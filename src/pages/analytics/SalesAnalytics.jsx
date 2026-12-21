@@ -20,9 +20,11 @@ import wifiOffIcon from "../../assets/icons/wifi-off.svg";
 
 // Figma "Admin · Sales analytics" (456:14440, By hour 457:14543, Export
 // 457:14804). Admins only; everyone else gets NoPermission (457:14965).
-// Numbers come from fetchSalesReport: until the API has sales over a range,
-// the sales this device logged (lib/salesLog.js), so the page says so, and
-// for today it shows the API's own total next to them.
+// Numbers come from fetchSalesReport. The totals, revenue by day and
+// payment methods are the API's daily reports, so every order. The API has
+// nothing by hour, category or dish yet, so those (and the export's order
+// list) are the sales this device logged (lib/salesLog.js), and the page
+// says so. If the API can't be read, it's all the device's, as before.
 
 const COMPARE = { today: "vs yesterday", "7d": "vs previous 7 days", "30d": "vs previous 30 days" };
 
@@ -53,6 +55,23 @@ const DeviceNote = ({ report, today }) => {
   );
 };
 
+// Which numbers count every order and which only this device's.
+const ServerNote = ({ report }) => {
+  const todayLeftOut = report.changeDays > 0 && report.changeDays < report.period.days;
+  const device = report.since
+    ? `${report.deviceOrders.toLocaleString("en-NG")} order${report.deviceOrders === 1 ? "" : "s"} recorded on this device (since ${sinceLabel(report.since)}, while the dashboard was open here)`
+    : "orders recorded on this device, and none are yet";
+  return (
+    <p className="rounded-[14px] bg-cream-light px-4 py-3 text-sm text-muted">
+      <span className="font-semibold text-ink">
+        Totals, revenue by day and payment methods count every order.
+      </span>{" "}
+      Orders by hour, categories, dishes and the export&apos;s order list only count the {device}.
+      {todayLeftOut ? " Changes compare full days, so today isn't in them until it ends." : ""}
+    </p>
+  );
+};
+
 const Placeholder = ({ className }) => (
   <div aria-hidden="true" className={`animate-pulse rounded-[20px] bg-cream-light motion-reduce:animate-none ${className}`} />
 );
@@ -76,7 +95,7 @@ const SalesAnalytics = () => {
     if (!data || exporting) return;
     const wanted = format;
     const range = params;
-    setExporting({ count: data.summary.orders });
+    setExporting({ count: exportCount });
     try {
       const result = await fetchSalesExport(range);
       const filename = salesFilename(result.report, wanted);
@@ -93,14 +112,17 @@ const SalesAnalytics = () => {
     }
   };
 
-  const compare = data
-    ? (COMPARE[params.range] ?? `vs previous ${data.period.days} days`)
-    : null;
+  // From the server, a change needs a day that's over: none yet for Today.
+  const noChangeYet = data?.source === "server" && data.changeDays === 0;
+  const compare =
+    data && !noChangeYet ? (COMPARE[params.range] ?? `vs previous ${data.period.days} days`) : null;
+  // The export's order list is this device's orders.
+  const exportCount = data ? (data.source === "server" ? data.deviceOrders : data.summary.orders) : 0;
 
   let subtitle = "Loading sales…";
   if (data) {
     const comparedWith = params.range === "today" ? "yesterday by this time" : data.period.compareLabel;
-    subtitle = `${data.period.label}${params.range === "today" ? " so far" : ""} · compared with ${comparedWith}${data.source === "sample" ? " · sample data" : ""}`;
+    subtitle = `${data.period.label}${params.range === "today" ? " so far" : ""}${noChangeYet ? "" : ` · compared with ${comparedWith}`}${data.source === "sample" ? " · sample data" : ""}`;
   } else if (report.status === "offline" || report.status === "error") {
     subtitle = "Couldn't load sales";
   }
@@ -143,6 +165,7 @@ const SalesAnalytics = () => {
     body = (
       <div className="flex flex-col gap-3.5">
         {data.source === "device" && <DeviceNote report={data} today={params.range === "today"} />}
+        {data.source === "server" && <ServerNote report={data} />}
         <div className="grid gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
           <SummaryTile label="Revenue" value={formatNaira(summary.revenue)} compare={compare} {...changeProps(summary.change.revenue)} />
           <SummaryTile label="Orders" value={summary.orders.toLocaleString("en-NG")} compare={compare} {...changeProps(summary.change.orders)} />
@@ -186,7 +209,7 @@ const SalesAnalytics = () => {
             <button
               type="button"
               onClick={() => setExportOpen(true)}
-              disabled={!data || data.summary.orders === 0}
+              disabled={!data || exportCount === 0}
               className={`${buttonStyles.red} px-4 py-2.5 text-sm`}
             >
               <img src={downloadIcon} alt="" width="16" height="16" />
@@ -200,7 +223,7 @@ const SalesAnalytics = () => {
       <ExportDialog
         open={exportOpen}
         periodLabel={data ? `${data.period.label} (${data.period.days} day${data.period.days === 1 ? "" : "s"})` : ""}
-        orderCount={exporting?.count ?? data?.summary.orders ?? 0}
+        orderCount={exporting?.count ?? exportCount}
         format={format}
         onFormatChange={setFormat}
         preparing={Boolean(exporting)}

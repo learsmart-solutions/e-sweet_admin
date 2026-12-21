@@ -219,7 +219,80 @@ export const buildSalesReport = (
   };
 };
 
-const time = (iso) => new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+// ── From the server's daily reports ─────────────────────────────────────
+//
+// The API's daily report (fetchDailyReport) counts every paid order, not
+// only the ones a device saw, but one whole Lagos day at a time. These are
+// the parts of the report it can give: the totals and their change, each
+// day's revenue and orders, and the payment methods.
+
+// "2026-12-21" for each day of the period, from its first.
+export const periodDayKeys = (start, days) =>
+  Array.from({ length: days }, (_, index) => dayOf(addDays(start, index)));
+
+const MANUAL_METHOD = { cash: "cash", bank_transfer: "transfer", card: "pos" };
+// A daily report's payment line → "online" | "cash" | "transfer" | "pos".
+const methodOf = (line) =>
+  line.provider === "manual" ? (MANUAL_METHOD[line.channel] ?? "cash") : "online";
+
+const dayTotals = (reports) => {
+  const revenue = reports.reduce((sum, day) => sum + day.revenue, 0);
+  const orders = reports.reduce((sum, day) => sum + day.orders, 0);
+  const deliveries = reports.reduce(
+    (sum, day) =>
+      sum + (day.byFulfilment.find((line) => line.fulfilmentType === "delivery")?.count ?? 0),
+    0,
+  );
+  return {
+    revenue,
+    orders,
+    averageOrder: orders ? Math.round(revenue / orders) : 0,
+    deliveryShare: orders ? Math.round((deliveries / orders) * 100) : 0,
+  };
+};
+
+// days and previousDays: the period's daily reports in order, and the
+// previous period's. today: today's key ("2026-12-21"). Today isn't over,
+// and a daily report is a whole day, so the change compares only the days
+// that are over: the first `changeDays` of each period. 0 (the Today range)
+// means no change yet.
+export const serverSales = (days, previousDays, today) => {
+  const changeDays = days.filter((day) => day.date < today).length;
+  const current = dayTotals(days);
+  const done = dayTotals(days.slice(0, changeDays));
+  const before = dayTotals(previousDays.slice(0, changeDays));
+  const compared = changeDays > 0;
+
+  const methods = Object.keys(PAYMENT_LABELS);
+  const byMethod = Object.fromEntries(methods.map((method) => [method, 0]));
+  days.forEach((day) =>
+    day.byPaymentChannel.forEach((line) => {
+      byMethod[methodOf(line)] += line.revenue;
+    }),
+  );
+  const shares = sharesOf(methods.map((method) => byMethod[method]));
+
+  return {
+    summary: {
+      ...current,
+      change: {
+        revenue: compared ? percentChange(done.revenue, before.revenue) : null,
+        orders: compared ? percentChange(done.orders, before.orders) : null,
+        averageOrder: compared ? percentChange(done.averageOrder, before.averageOrder) : null,
+        deliveryShare: compared && before.orders ? done.deliveryShare - before.deliveryShare : null,
+      },
+    },
+    byDay: days.map((day) => ({
+      date: parseDay(day.date).toISOString(),
+      revenue: day.revenue,
+      orders: day.orders,
+    })),
+    payments: methods.map((method, index) => ({ method, label: PAYMENT_LABELS[method], share: shares[index] })),
+    changeDays,
+  };
+};
+
+const time =(iso) => new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
 const date = (iso) => dayOf(new Date(iso));
 const dayOf = (d) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
