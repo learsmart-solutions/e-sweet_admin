@@ -13,7 +13,14 @@ import { CUSTOMERS, RIDERS, TEAM } from "../data/people";
 import { KITCHEN, RIDER_START } from "../data/places";
 import { HISTORY_DAYS, salesBetween } from "../data/sales";
 import { hasSale, logStartedAt, loggedSalesBetween, saveSale } from "./salesLog";
-import { buildSalesReport, exportRows, parseDay, periodFor } from "./salesReport";
+import {
+  buildSalesReport,
+  exportRows,
+  parseDay,
+  periodDayKeys,
+  periodFor,
+  serverSales,
+} from "./salesReport";
 import { directPhotoLink } from "./photoLink";
 import { countedNames } from "./format";
 
@@ -1624,12 +1631,79 @@ const deviceReport = async (params) => {
   return { period, orders, report: buildSalesReport(period, orders, previousOrders, menu) };
 };
 
+// Daily reports for a list of Lagos days, a few at a time. A day that's
+// over is kept for a while, so changing the range doesn't ask again;
+// today is always asked for.
+const DAILY_KEEP_MS = 10 * 60 * 1000;
+const DAILY_AT_ONCE = 6;
+const dailyKept = new Map(); // "2026-12-21" → { at, report }
+
+const dailyReports = async (keys) => {
+  const today = lagosToday();
+  const answers = new Map();
+  const wanted = [];
+  keys.forEach((key) => {
+    const kept = dailyKept.get(key);
+    if (kept && key < today && Date.now() - kept.at < DAILY_KEEP_MS) answers.set(key, kept.report);
+    else if (!wanted.includes(key)) wanted.push(key);
+  });
+  for (let index = 0; index < wanted.length; index += DAILY_AT_ONCE) {
+    const batch = wanted.slice(index, index + DAILY_AT_ONCE);
+    const reports = await Promise.all(batch.map((key) => fetchDailyReport(key)));
+    batch.forEach((key, at) => {
+      answers.set(key, reports[at]);
+      if (key < today) dailyKept.set(key, { at: Date.now(), report: reports[at] });
+    });
+  }
+  return keys.map((key) => answers.get(key));
+};
+
+// The server's side of the report: every order, a day at a time.
+const serverReport = async (period) => {
+  const keys = periodDayKeys(period.start, period.days);
+  const previousKeys = periodDayKeys(period.previousStart, period.days);
+  const reports = await dailyReports([...keys, ...previousKeys]);
+  return serverSales(reports.slice(0, keys.length), reports.slice(keys.length), lagosToday());
+};
+
+// The device's report, with the server's totals, days and payment methods
+// over it when they can be read. Answers { report, orders } (the device's
+// orders, for the export).
+const salesReportFor = async (params) => {
+  const { period, orders, report } = await deviceReport(params);
+  const device = { since: logStartedAt(), deviceOrders: orders.length };
+  let server = null;
+  try {
+    server = await serverReport(period);
+  } catch {
+    // Offline or the API failing: the device's numbers alone, as before.
+  }
+  if (!server) {
+    const serverToday =
+      params.range === "today" ? await fetchDailyReport().catch(() => null) : null;
+    return {
+      orders,
+      report: {
+        ...report,
+        ...device,
+        source: "device",
+        serverToday: serverToday && { orders: serverToday.orders, revenue: serverToday.revenue },
+      },
+    };
+  }
+  const { changeDays, ...fromServer } = server;
+  return { orders, report: { ...report, ...fromServer, ...device, changeDays, source: "server" } };
+};
+
 // params: { range: "today" | "7d" | "30d" | "custom", from, to }
-// The report carries `source`: "device" (with `since`, when this device
-// logged its first sale) or "sample". For today it also carries
-// `serverToday`, the API's own count and revenue, or null if it couldn't
-// be read: the device's numbers miss orders paid while no dashboard here
-// was open.
+// The report carries `source`:
+//   "server"  the totals, byDay and payments are the API's daily reports
+//             (every order); byHour, categories and products are this
+//             device's log (`deviceOrders` orders, logged `since`).
+//             changeDays: how many days are over, which the change covers.
+//   "device"  all from this device's log (the API couldn't be read); for
+//             today, `serverToday` is the API's count and revenue or null.
+//   "sample"  the sample history (SALES_ON_DEVICE off).
 export const fetchSalesReport = async (params) => {
   if (!SALES_ON_DEVICE) {
     return simulateRequest(() => {
@@ -1637,16 +1711,7 @@ export const fetchSalesReport = async (params) => {
       return { ...buildSalesReport(period, orders, previousOrders), source: "sample" };
     });
   }
-  const [{ report }, serverToday] = await Promise.all([
-    deviceReport(params),
-    params.range === "today" ? fetchDailyReport().catch(() => null) : null,
-  ]);
-  return {
-    ...report,
-    source: "device",
-    since: logStartedAt(),
-    serverToday: serverToday && { orders: serverToday.orders, revenue: serverToday.revenue },
-  };
+  return (await salesReportFor(params)).report;
 };
 
 export const fetchSalesExport = async (params) => {
@@ -1656,6 +1721,6 @@ export const fetchSalesExport = async (params) => {
       return { report: buildSalesReport(period, orders, previousOrders), rows: exportRows(orders) };
     }, 2200);
   }
-  const { orders, report } = await deviceReport(params);
+  const { orders, report } = await salesReportFor(params);
   return { report, rows: exportRows(orders) };
 };
