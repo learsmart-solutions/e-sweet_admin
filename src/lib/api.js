@@ -226,12 +226,17 @@ const historyFor = (raw, type) =>
 // A plate's picks and note, as the board, counter orders and receipts send
 // them ({ options: [{ groupLabel, name }], note }), in one line for the
 // kitchen: "Turkey · Dodo, Moin moin · “Less pepper”". Empty for none.
+const EXTRA_PORTION_LABEL = "Extra portion";
 export const picksText = (item) => {
   const byGroup = new Map();
   (item.options ?? []).forEach((option) => {
     byGroup.set(option.groupLabel, [...(byGroup.get(option.groupLabel) ?? []), option.name]);
   });
-  const parts = [...byGroup.values()].map(countedNames);
+  // An extra portion is another dish on the plate ("Extra: Spaghetti"), so
+  // it says so: a bare "Spaghetti" could be read as a side.
+  const parts = [...byGroup].map(([label, names]) =>
+    label === EXTRA_PORTION_LABEL ? `Extra: ${countedNames(names)}` : countedNames(names),
+  );
   if (item.note?.trim()) parts.push(`“${item.note.trim()}”`);
   return parts.join(" · ");
 };
@@ -612,6 +617,8 @@ export const createWalkInOrder = async ({ customer, items, note, payment, expect
           menuItemId: item.menuItemId,
           quantity: item.qty,
           ...(item.optionIds?.length ? { optionIds: item.optionIds } : {}),
+          ...(item.extraPortionIds?.length ? { extraPortionIds: item.extraPortionIds } : {}),
+          ...(item.ownPack ? { ownPack: true } : {}),
           ...(item.note?.trim() ? { note: item.note.trim().slice(0, 140) } : {}),
         })),
         ...(name ? { customerName: name } : {}),
@@ -1127,6 +1134,11 @@ export const PLATE_CATEGORIES = ["Rice & Pasta", "Swallow & Soup"];
 const plateKey = (name) => (name ?? "").toLowerCase().replace(/\band\b/g, "&").replace(/[^a-z&]/g, "");
 const PLATE_KEYS = new Set(PLATE_CATEGORIES.map(plateKey));
 export const isPlateCategory = (name) => PLATE_KEYS.has(plateKey(name));
+
+// Dishes that can share a plate at the till: jollof rice with an extra
+// portion of spaghetti.
+const EXTRA_PORTION_KEY = plateKey("Rice & Pasta");
+export const takesExtraPortions = (name) => plateKey(name) === EXTRA_PORTION_KEY;
 
 // The groups first offered, as the owner asked: one protein, up to 3 sides.
 // Both rules can be changed afterwards.

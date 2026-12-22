@@ -1,12 +1,16 @@
 import React, { useId, useState } from "react";
 import { buttonStyles } from "../../components/buttonStyles";
 import { formatNaira } from "../../lib/format";
+import Switch from "../../components/ui/Switch";
 import plusIcon from "../../assets/icons/plus.svg";
 import utensilsIcon from "../../assets/icons/utensils.svg";
 import CounterModal from "./CounterModal";
 import {
+  EXTRA_LIMITS,
   addPortion,
+  dishNeedsPack,
   emptyPlate,
+  extrasSummary,
   isAvailable,
   plateComplete,
   platePrice,
@@ -27,6 +31,19 @@ import {
 const Tick = () => (
   <svg viewBox="0 0 12 12" width="12" height="12" fill="none" aria-hidden="true">
     <path d="m2.5 6.2 2.3 2.3 4.7-5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>
+);
+
+const Chevron = ({ open }) => (
+  <svg
+    viewBox="0 0 12 12"
+    width="12"
+    height="12"
+    fill="none"
+    aria-hidden="true"
+    className={`shrink-0 transition-transform ${open ? "rotate-180" : ""}`}
+  >
+    <path d="m2.5 4.5 3.5 3.5 3.5-3.5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
   </svg>
 );
 
@@ -101,13 +118,16 @@ const OptionRow = ({
   </div>
 );
 
-const PlateDialog = ({ dish, initialPlates, startAt, editingExisting, onSave, onRemoveDish, onClose }) => {
+const PlateDialog = ({ dish, initialPlates, startAt, packPrice, editingExisting, onSave, onRemoveDish, onClose }) => {
   const [plates, setPlates] = useState(initialPlates);
   const [active, setActive] = useState(startAt);
+  const [extrasOpen, setExtrasOpen] = useState(false);
 
   const plate = plates[active];
   const proteins = dish.proteins ?? [];
   const sides = dish.extras ?? [];
+  const extraPortions = dish.extraPortions ?? [];
+  const extrasPicked = extrasSummary(dish, plate);
   // How many of each the menu needs and allows (max 1: picking swaps).
   const proteinLimits = proteinRule(dish);
   const sideLimits = sideRule(dish);
@@ -122,6 +142,9 @@ const PlateDialog = ({ dish, initialPlates, startAt, editingExisting, onSave, on
 
   const toggleSide = (sideId) =>
     updatePlate({ sideIds: togglePick(plate.sideIds, sideId, sideLimits) });
+
+  const toggleExtra = (extraId) =>
+    updatePlate({ extraIds: togglePick(plate.extraIds, extraId, EXTRA_LIMITS) });
 
   // − and + on a picked choice (see OptionRow).
   const portionProps = (field, id, limits) => ({
@@ -159,8 +182,13 @@ const PlateDialog = ({ dish, initialPlates, startAt, editingExisting, onSave, on
   };
 
   const sameAsFirst = () => {
-    const { proteinIds, sideIds } = plates[0];
-    updatePlate({ proteinIds: [...proteinIds], sideIds: [...sideIds] });
+    const { proteinIds, sideIds, extraIds, ownPack } = plates[0];
+    updatePlate({
+      proteinIds: [...proteinIds],
+      sideIds: [...sideIds],
+      extraIds: [...extraIds],
+      ownPack,
+    });
   };
 
   const count = plates.length;
@@ -181,8 +209,9 @@ const PlateDialog = ({ dish, initialPlates, startAt, editingExisting, onSave, on
           <div className="min-w-0">
             <h2 className="truncate font-display text-[22px] font-extrabold">{dish.name}</h2>
             <p className="text-[13px] text-muted">
-              {formatNaira(dish.price)} a plate · choose the {proteins.length ? "protein and " : ""}
-              sides for each plate
+              {formatNaira(dish.price)} a plate
+              {(proteins.length > 0 || sides.length > 0) &&
+                ` · choose the ${proteins.length ? "protein and " : ""}sides for each plate`}
             </p>
           </div>
         </div>
@@ -284,6 +313,23 @@ const PlateDialog = ({ dish, initialPlates, startAt, editingExisting, onSave, on
         aria-labelledby={`${tabIdBase}-tab-${active}`}
         className="grid gap-5 sm:grid-cols-2"
       >
+        {/* On by default; off when the customer brought their own pack. */}
+        {dishNeedsPack(dish) && (
+          <div className="flex min-h-14 items-center gap-3 rounded-[14px] bg-cream px-3.5 py-2 sm:col-span-2">
+            <div className="min-w-0 flex-1">
+              <p className="text-[15px] font-bold">Take-away pack</p>
+              <p className="text-[13px] text-muted">
+                {plate.ownPack ? "Customer's own pack · no charge" : `+${formatNaira(packPrice)}`}
+              </p>
+            </div>
+            <Switch
+              checked={!plate.ownPack}
+              onChange={(on) => updatePlate({ ownPack: !on })}
+              label={`Take-away pack for Plate ${active + 1}`}
+            />
+          </div>
+        )}
+
         {proteins.length > 0 && (
           <fieldset className="flex flex-col gap-2">
             <legend className="mb-2 flex w-full items-center justify-between">
@@ -355,6 +401,49 @@ const PlateDialog = ({ dish, initialPlates, startAt, editingExisting, onSave, on
               );
             })}
           </fieldset>
+        )}
+
+        {/* Other Rice & Pasta dishes on the same plate. Folded away, so the
+            list doesn't lengthen every plate. */}
+        {extraPortions.length > 0 && (
+          <div className="flex flex-col gap-2 sm:col-span-2">
+            <button
+              type="button"
+              aria-expanded={extrasOpen}
+              aria-controls={`${tabIdBase}-extras`}
+              onClick={() => setExtrasOpen((open) => !open)}
+              className="flex min-h-12 items-center gap-2 rounded-[14px] border border-ink/20 px-3.5 text-left outline-none hover:border-ink/60 focus-visible:ring-2 focus-visible:ring-tomato"
+            >
+              <img src={plusIcon} alt="" width="16" height="16" className="brightness-0" />
+              <span className="text-[15px] font-bold">Extra portion</span>
+              <span className="min-w-0 flex-1 truncate text-right text-[13px] text-tomato">
+                {extrasPicked}
+              </span>
+              <Chevron open={extrasOpen} />
+            </button>
+            {extrasOpen && (
+              <div
+                id={`${tabIdBase}-extras`}
+                role="group"
+                aria-label="Extra portion"
+                className="flex max-h-72 flex-col gap-2 overflow-y-auto"
+              >
+                {extraPortions.map((extra) => (
+                  <OptionRow
+                    key={extra.id}
+                    type="checkbox"
+                    label={extra.name}
+                    price={extra.price}
+                    checked={plate.extraIds.includes(extra.id)}
+                    disabled={!isAvailable(extra)}
+                    soldOut={!isAvailable(extra)}
+                    onChange={() => toggleExtra(extra.id)}
+                    {...portionProps("extraIds", extra.id, EXTRA_LIMITS)}
+                  />
+                ))}
+              </div>
+            )}
+          </div>
         )}
       </div>
 
