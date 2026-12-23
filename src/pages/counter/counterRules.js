@@ -69,15 +69,16 @@ export const PAYMENT_METHODS = [
 export const paymentLabel = (method) =>
   PAYMENT_METHODS.find((entry) => entry.id === method)?.label ?? "Cash";
 
-// Dishes with a protein or sides to choose open the plate options.
+// Dishes with a protein, sides or extra portions to choose open the plate
+// options.
 export const hasChoices = (dish) =>
-  Boolean(dish.proteins?.length || dish.extras?.length);
+  Boolean(dish.proteins?.length || dish.extras?.length || dish.extraPortions?.length);
 
 export const isAvailable = (option) => option.stock !== "sold-out";
 
 // The pack rule itself lives in lib/packs (shared with the sample data).
 // The menu's own setting when it has one (admins' menu), else the rule.
-const dishNeedsPack = (dish) => dish.needsPack ?? needsPack(dish.category);
+export const dishNeedsPack = (dish) => dish.needsPack ?? needsPack(dish.category);
 
 let keyCount = 0;
 export const newKey = () => {
@@ -86,8 +87,18 @@ export const newKey = () => {
 };
 
 // A plate can have more than one protein (e.g. chicken and turkey); each
-// one adds its price.
-export const emptyPlate = () => ({ proteinIds: [], sideIds: [], note: "" });
+// one adds its price. extraIds are portions of other dishes on the same
+// plate; ownPack means the customer brought a pack, so none is charged.
+export const emptyPlate = () => ({
+  proteinIds: [],
+  sideIds: [],
+  extraIds: [],
+  ownPack: false,
+  note: "",
+});
+
+// An extra portion can be any dish in the list, as many times as they like.
+export const EXTRA_LIMITS = { min: 0, max: null };
 
 // The picks in the menu's order, once per portion.
 const picked = (options, ids) =>
@@ -97,10 +108,18 @@ const pickedProteins = (dish, plate) => picked(dish.proteins ?? [], plate.protei
 
 const pickedSides = (dish, plate) => picked(dish.extras ?? [], plate.sideIds);
 
+const pickedExtras = (dish, plate) => picked(dish.extraPortions ?? [], plate.extraIds);
+
+export const extrasSummary = (dish, plate) =>
+  countedNames(pickedExtras(dish, plate).map((extra) => extra.name));
+
 const sumPrices = (options) => options.reduce((sum, option) => sum + option.price, 0);
 
 export const platePrice = (dish, plate) =>
-  dish.price + sumPrices(pickedProteins(dish, plate)) + sumPrices(pickedSides(dish, plate));
+  dish.price +
+  sumPrices(pickedProteins(dish, plate)) +
+  sumPrices(pickedSides(dish, plate)) +
+  sumPrices(pickedExtras(dish, plate));
 
 // "2× Chicken, Turkey · Dodo, Boiled egg", or "No sides added".
 export const plateSummary = (dish, plate) => {
@@ -109,7 +128,12 @@ export const plateSummary = (dish, plate) => {
   const parts = [];
   if (proteins.length) parts.push(countedNames(proteins));
   if (sides.length) parts.push(countedNames(sides));
-  if (!parts.length) return proteinRule(dish).min > 0 ? "Pick a protein" : "No sides added";
+  const extras = extrasSummary(dish, plate);
+  if (extras) parts.push(`Extra: ${extras}`);
+  if (!parts.length) {
+    if (proteinRule(dish).min > 0) return "Pick a protein";
+    return dish.extras?.length ? "No sides added" : "Nothing added";
+  }
   return parts.join(" · ");
 };
 
@@ -134,7 +158,7 @@ export const ticketTotals = (lines, dishById, packPrice) => {
     const dish = dishById[line.dishId];
     if (!dish) return;
     subtotal += linePrice(dish, line);
-    if (dishNeedsPack(dish)) packs += lineCount(line);
+    if (dishNeedsPack(dish) && !line.ownPack) packs += lineCount(line);
   });
   const packsTotal = packs * packPrice;
   return { subtotal, packs, packsTotal, total: subtotal + packsTotal };
@@ -153,6 +177,11 @@ export const plateLabels = (lines) => {
   return labels;
 };
 
+// The kitchen reads "Own pack" with the plate's note, so it isn't packed.
+const OWN_PACK_NOTE = "Own pack";
+const plateNote = (line) =>
+  [line.ownPack ? OWN_PACK_NOTE : null, line.note?.trim()].filter(Boolean).join(" · ");
+
 // What the kitchen gets: one item per plate, one per counted dish. A plate
 // carries its picks' ids and its note, which the API keeps on the line.
 export const ticketItems = (lines, dishById) =>
@@ -170,7 +199,9 @@ export const ticketItems = (lines, dishById) =>
               ...pickedProteins(dish, line).map((option) => option.id),
               ...pickedSides(dish, line).map((option) => option.id),
             ],
-            note: line.note?.trim() ?? "",
+            extraPortionIds: pickedExtras(dish, line).map((extra) => extra.id),
+            ownPack: Boolean(line.ownPack),
+            note: plateNote(line),
             price: platePrice(dish, line),
           }
         : { menuItemId: dish.id, qty: line.qty, name: dish.name, options: "", price: dish.price * line.qty };
@@ -181,8 +212,8 @@ export const ticketItems = (lines, dishById) =>
 export const kitchenNotes = (lines) => {
   const labels = plateLabels(lines);
   return lines
-    .filter((line) => line.kind === "plate" && line.note?.trim())
-    .map((line) => `${labels[line.key]}: ${line.note.trim()}`);
+    .filter((line) => line.kind === "plate" && plateNote(line))
+    .map((line) => `${labels[line.key]}: ${plateNote(line)}`);
 };
 
 // The "ready" SMS number is optional. If given, it must be a Nigerian

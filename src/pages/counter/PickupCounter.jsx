@@ -19,6 +19,7 @@ import {
   fetchMenu,
   fetchOrders,
   nextTicketNumber,
+  takesExtraPortions,
   updateOrderStatus,
 } from "../../lib/api";
 import { ApiError, OfflineError } from "../../lib/request";
@@ -95,10 +96,17 @@ const PickupCounter = ({ route }) => {
   };
   const clearToast = useCallback(() => setToast(null), []);
 
-  const dishes = useMemo(
-    () => (menu.data ?? []).filter((dish) => dish.stock !== "hidden"),
-    [menu.data],
-  );
+  // Each Rice & Pasta dish carries the list it can take an extra portion
+  // from: every dish in that category, at its own price.
+  const dishes = useMemo(() => {
+    const shown = (menu.data ?? []).filter((dish) => dish.stock !== "hidden");
+    const extraPortions = shown
+      .filter((dish) => takesExtraPortions(dish.category))
+      .map(({ id, name, price, stock }) => ({ id, name, price, stock }));
+    return shown.map((dish) =>
+      takesExtraPortions(dish.category) ? { ...dish, extraPortions } : dish,
+    );
+  }, [menu.data]);
   const dishById = useMemo(
     () => Object.fromEntries(dishes.map((dish) => [dish.id, dish])),
     [dishes],
@@ -151,6 +159,8 @@ const PickupCounter = ({ route }) => {
         kind: "plate",
         proteinIds: plate.proteinIds,
         sideIds: plate.sideIds,
+        extraIds: plate.extraIds,
+        ownPack: plate.ownPack,
         note: plate.note,
       }));
       const at = index === -1 ? rest.length : index;
@@ -332,7 +342,14 @@ const PickupCounter = ({ route }) => {
     ? (() => {
         const existing = lines
           .filter((l) => l.dishId === editingDish.id && l.kind === "plate")
-          .map(({ key, proteinIds, sideIds, note }) => ({ key, proteinIds, sideIds, note }));
+          .map(({ key, proteinIds, sideIds, extraIds, ownPack, note }) => ({
+            key,
+            proteinIds,
+            sideIds,
+            extraIds,
+            ownPack,
+            note,
+          }));
         return plateEdit.existing ? existing : [...existing, emptyPlate()];
       })()
     : [];
@@ -439,6 +456,7 @@ const PickupCounter = ({ route }) => {
           dish={editingDish}
           initialPlates={editingPlates}
           startAt={plateEdit.startAt}
+          packPrice={PACK_PRICE}
           editingExisting={plateEdit.existing}
           onSave={(plates) => savePlates(editingDish.id, plates)}
           onRemoveDish={() => removeDish(editingDish.id)}
