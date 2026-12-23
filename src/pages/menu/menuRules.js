@@ -192,6 +192,10 @@ const priceError = (text, { allowZero }) => {
   return null;
 };
 
+// An extra portion's price: blank is fine (it costs the same as the dish).
+export const extraPriceProblem = (text) =>
+  String(text).trim() ? priceError(text, { allowZero: false }) : null;
+
 // { name, category, price, description, image }; empty when the form can
 // be saved.
 export const validateDish = (form) => {

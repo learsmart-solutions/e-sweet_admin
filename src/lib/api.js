@@ -958,6 +958,9 @@ const toDish = (item, category) => ({
   category: category?.name ?? item.category ?? "Other",
   categoryId: item.categoryId ?? category?.id ?? null,
   price: nairaFromKobo(item.priceKobo),
+  // One portion on another dish's plate; null: the same as `price`.
+  extraPortionPrice:
+    item.extraPortionPriceKobo == null ? null : nairaFromKobo(item.extraPortionPriceKobo),
   // Older dishes may have a Drive share link saved; show the photo anyway.
   image: directPhotoLink(item.image),
   badge: item.badge,
@@ -1081,6 +1084,16 @@ export const setCategoryNeedsPack = async (category, needsPack) => {
     if (differ.length) changed();
   }
   return differ.length;
+};
+
+// Admins: what one portion of a dish costs on another dish's plate at the
+// till (naira), or null to charge the dish's own price.
+export const setExtraPortionPrice = async (id, price) => {
+  await apiRequest(`/admin/menu-items/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    body: { extraPortionPriceKobo: price === null ? null : koboFromNaira(price) },
+  });
+  changed();
 };
 
 // Adds a dish (no `id`) or saves changes to one. Stock and hiding go

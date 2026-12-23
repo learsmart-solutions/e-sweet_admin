@@ -97,12 +97,18 @@ const PickupCounter = ({ route }) => {
   const clearToast = useCallback(() => setToast(null), []);
 
   // Each Rice & Pasta dish carries the list it can take an extra portion
-  // from: every dish in that category, at its own price.
+  // from: every dish in that category, at its extra portion price (Menu),
+  // or its own price when none is set.
   const dishes = useMemo(() => {
     const shown = (menu.data ?? []).filter((dish) => dish.stock !== "hidden");
     const extraPortions = shown
       .filter((dish) => takesExtraPortions(dish.category))
-      .map(({ id, name, price, stock }) => ({ id, name, price, stock }));
+      .map(({ id, name, price, extraPortionPrice, stock }) => ({
+        id,
+        name,
+        price: extraPortionPrice ?? price,
+        stock,
+      }));
     return shown.map((dish) =>
       takesExtraPortions(dish.category) ? { ...dish, extraPortions } : dish,
     );
