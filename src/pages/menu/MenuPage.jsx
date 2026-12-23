@@ -12,6 +12,7 @@ import searchIcon from "../../assets/icons/search.svg";
 import DishPanel from "./DishPanel";
 import PlateOptionsCard from "./PlateOptionsCard";
 import PacksCard from "./PacksCard";
+import ExtraPortionsCard from "./ExtraPortionsCard";
 import {
   canEditMenu,
   categoryCounts,
@@ -288,6 +289,7 @@ const MenuPage = ({ session }) => {
               say={say}
             />
           )}
+          {canEdit && dishes && <ExtraPortionsCard dishes={dishes} say={say} />}
           {canEdit && dishes && <PacksCard dishes={dishes} say={say} />}
           <TimedMenusCard />
         </div>
