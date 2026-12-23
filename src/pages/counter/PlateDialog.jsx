@@ -1,6 +1,7 @@
 import React, { useId, useState } from "react";
 import { buttonStyles } from "../../components/buttonStyles";
 import { formatNaira } from "../../lib/format";
+import { PORTION_LIMITS } from "../../lib/customPlate";
 import Switch from "../../components/ui/Switch";
 import plusIcon from "../../assets/icons/plus.svg";
 import utensilsIcon from "../../assets/icons/utensils.svg";
@@ -8,10 +9,12 @@ import CounterModal from "./CounterModal";
 import {
   EXTRA_LIMITS,
   addPortion,
+  choicesFor,
   dishNeedsPack,
   emptyPlate,
   extrasSummary,
   isAvailable,
+  isCustomPlate,
   plateComplete,
   platePrice,
   plateSummary,
@@ -124,18 +127,24 @@ const PlateDialog = ({ dish, initialPlates, startAt, packPrice, editingExisting,
   const [extrasOpen, setExtrasOpen] = useState(false);
 
   const plate = plates[active];
-  const proteins = dish.proteins ?? [];
-  const sides = dish.extras ?? [];
+  // A custom plate offers what the dishes on it do.
+  const custom = isCustomPlate(dish);
+  const choices = choicesFor(dish, plate);
+  const proteins = choices.proteins ?? [];
+  const sides = choices.extras ?? [];
   const extraPortions = dish.extraPortions ?? [];
   const extrasPicked = extrasSummary(dish, plate);
   // How many of each the menu needs and allows (max 1: picking swaps).
-  const proteinLimits = proteinRule(dish);
-  const sideLimits = sideRule(dish);
+  const proteinLimits = proteinRule(choices);
+  const sideLimits = sideRule(choices);
   const allComplete = plates.every((p) => plateComplete(dish, p));
   const total = plates.reduce((sum, p) => sum + platePrice(dish, p), 0);
 
   const updatePlate = (patch) =>
     setPlates((current) => current.map((p, i) => (i === active ? { ...p, ...patch } : p)));
+
+  const togglePortion = (portionId) =>
+    updatePlate({ portionIds: togglePick(plate.portionIds, portionId, PORTION_LIMITS) });
 
   const toggleProtein = (proteinId) =>
     updatePlate({ proteinIds: togglePick(plate.proteinIds, proteinId, proteinLimits) });
@@ -182,8 +191,9 @@ const PlateDialog = ({ dish, initialPlates, startAt, packPrice, editingExisting,
   };
 
   const sameAsFirst = () => {
-    const { proteinIds, sideIds, extraIds, ownPack } = plates[0];
+    const { portionIds, proteinIds, sideIds, extraIds, ownPack } = plates[0];
     updatePlate({
+      portionIds: [...portionIds],
       proteinIds: [...proteinIds],
       sideIds: [...sideIds],
       extraIds: [...extraIds],
@@ -207,10 +217,13 @@ const PlateDialog = ({ dish, initialPlates, startAt, packPrice, editingExisting,
             <img src={dish.image} alt="" width="52" height="52" className="size-[52px] object-cover" />
           </span>
           <div className="min-w-0">
-            <h2 className="truncate font-display text-[22px] font-extrabold">{dish.name}</h2>
+            <h2 className="truncate font-display text-[22px] font-extrabold">{dish.tileName ?? dish.name}</h2>
             <p className="text-[13px] text-muted">
-              {formatNaira(dish.price)} a plate
-              {(proteins.length > 0 || sides.length > 0) &&
+              {custom
+                ? "Pick the portions, then the protein and sides"
+                : `${formatNaira(dish.price)} a plate`}
+              {!custom &&
+                (proteins.length > 0 || sides.length > 0) &&
                 ` · choose the ${proteins.length ? "protein and " : ""}sides for each plate`}
             </p>
           </div>
@@ -290,7 +303,7 @@ const PlateDialog = ({ dish, initialPlates, startAt, packPrice, editingExisting,
                   </span>
                 ) : null}
               </span>
-              <span className={`truncate text-xs ${selected ? "text-sun" : "text-muted"}`}>
+              <span className={`max-w-full truncate text-xs ${selected ? "text-sun" : "text-muted"}`}>
                 {plateSummary(dish, p)}
               </span>
             </button>
@@ -313,8 +326,36 @@ const PlateDialog = ({ dish, initialPlates, startAt, packPrice, editingExisting,
         aria-labelledby={`${tabIdBase}-tab-${active}`}
         className="grid gap-5 sm:grid-cols-2"
       >
+        {custom && (
+          <fieldset className="flex flex-col gap-2 sm:col-span-2">
+            <legend className="mb-2 flex w-full items-center justify-between">
+              <span className="font-display text-base font-extrabold">Portions</span>
+              <span className="rounded-full bg-tomato px-2 py-0.5 text-[11px] font-bold text-cream-light">
+                {ruleText(PORTION_LIMITS)}
+              </span>
+            </legend>
+            {dish.portions.map((portion) => {
+              const checked = plate.portionIds.includes(portion.id);
+              return (
+                <OptionRow
+                  key={portion.id}
+                  type="checkbox"
+                  label={portion.name}
+                  price={portion.price}
+                  checked={checked}
+                  // Sold out since it was picked: it can still be taken off.
+                  disabled={!checked && (!isAvailable(portion) || plate.portionIds.length >= PORTION_LIMITS.max)}
+                  soldOut={!isAvailable(portion)}
+                  onChange={() => togglePortion(portion.id)}
+                  {...portionProps("portionIds", portion.id, PORTION_LIMITS)}
+                />
+              );
+            })}
+          </fieldset>
+        )}
+
         {/* On by default; off when the customer brought their own pack. */}
-        {dishNeedsPack(dish) && (
+        {dishNeedsPack(choices) && (
           <div className="flex min-h-14 items-center gap-3 rounded-[14px] bg-cream px-3.5 py-2 sm:col-span-2">
             <div className="min-w-0 flex-1">
               <p className="text-[15px] font-bold">Take-away pack</p>

@@ -169,7 +169,12 @@ export const buildSalesReport = (
   }));
 
   const itemRevenue = items.reduce((sum, item) => sum + item.price, 0);
-  const products = dishes.map((dish) => {
+  // Custom plates are listed on their own: they aren't a dish on the menu.
+  const customPlate = items.find((item) => item.dishId === CUSTOM_PLATE_ID);
+  const sellable = customPlate
+    ? [...dishes, { id: CUSTOM_PLATE_ID, name: customPlate.name, category: customPlate.category }]
+    : dishes;
+  const products = sellable.map((dish) => {
     const lines = items.filter((item) => item.dishId === dish.id);
     const units = lines.reduce((sum, item) => sum + item.qty, 0);
     const revenue = lines.reduce((sum, item) => sum + item.price, 0);

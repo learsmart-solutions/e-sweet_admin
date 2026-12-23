@@ -6,7 +6,9 @@ import { extraPriceProblem, parsePrice, priceText } from "./menuRules";
 
 // "Extra portions": what one portion of a Rice & Pasta dish costs when it's
 // added to another plate at the pickup counter (jollof rice with a portion
-// of spaghetti). Admins only. Left empty, it costs the same as the dish.
+// of spaghetti), or on a custom plate (lib/customPlate), which only takes
+// dishes that have this price. Admins only. Left empty, an extra portion
+// costs the same as the dish.
 
 const PriceRow = ({ dish, say }) => {
   const saved = dish.extraPortionPrice === null ? "" : priceText(dish.extraPortionPrice);
@@ -107,8 +109,9 @@ const ExtraPortionsCard = ({ dishes, say }) => {
           Extra portions
         </h2>
         <p className="text-[13px] text-muted">
-          What one portion costs when it's added to another Rice & Pasta plate at the pickup
-          counter. Left empty, it costs the same as the full plate.
+          What one portion costs on a "Build your own plate", here and on the website, or added to
+          another Rice & Pasta plate at the pickup counter. Left empty, the dish can't go on a
+          "Build your own plate", and as an extra it costs the same as the full plate.
         </p>
       </div>
       <ul className="flex flex-col">

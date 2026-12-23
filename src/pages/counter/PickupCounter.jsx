@@ -22,6 +22,7 @@ import {
   takesExtraPortions,
   updateOrderStatus,
 } from "../../lib/api";
+import { customPlateDish } from "../../lib/customPlate";
 import { ApiError, OfflineError } from "../../lib/request";
 import { Link } from "../../lib/router";
 import bagIcon from "../../assets/icons/bag.svg";
@@ -109,9 +110,14 @@ const PickupCounter = ({ route }) => {
         price: extraPortionPrice ?? price,
         stock,
       }));
-    return shown.map((dish) =>
+    const listed = shown.map((dish) =>
       takesExtraPortions(dish.category) ? { ...dish, extraPortions } : dish,
     );
+    // "Build your own plate" leads the category its portions come from.
+    const custom = customPlateDish(shown);
+    if (!custom) return listed;
+    const at = listed.findIndex((dish) => dish.category === custom.category);
+    return [...listed.slice(0, at), custom, ...listed.slice(at)];
   }, [menu.data]);
   const dishById = useMemo(
     () => Object.fromEntries(dishes.map((dish) => [dish.id, dish])),
@@ -163,6 +169,7 @@ const PickupCounter = ({ route }) => {
         key: plate.key ?? newKey(),
         dishId,
         kind: "plate",
+        portionIds: plate.portionIds,
         proteinIds: plate.proteinIds,
         sideIds: plate.sideIds,
         extraIds: plate.extraIds,
@@ -340,7 +347,7 @@ const PickupCounter = ({ route }) => {
   const q = query.trim().toLowerCase();
   const shown = dishes.filter(
     (dish) =>
-      (category === "All" || dish.category === category) && (!q || dish.name.toLowerCase().includes(q)),
+      (category === "All" || dish.category === category) && (!q || `${dish.name} ${dish.tileName ?? ""}`.toLowerCase().includes(q)),
   );
 
   const editingDish = plateEdit && dishById[plateEdit.dishId];
@@ -348,8 +355,9 @@ const PickupCounter = ({ route }) => {
     ? (() => {
         const existing = lines
           .filter((l) => l.dishId === editingDish.id && l.kind === "plate")
-          .map(({ key, proteinIds, sideIds, extraIds, ownPack, note }) => ({
+          .map(({ key, portionIds, proteinIds, sideIds, extraIds, ownPack, note }) => ({
             key,
+            portionIds,
             proteinIds,
             sideIds,
             extraIds,

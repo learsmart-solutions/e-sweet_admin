@@ -1,3 +1,5 @@
+import { withChoices } from "../../lib/api";
+import { CUSTOM_PLATE_ID, PORTION_LIMITS } from "../../lib/customPlate";
 import { countedNames, formatNaira } from "../../lib/format";
 import { needsPack } from "../../lib/packs";
 
@@ -9,6 +11,8 @@ import { needsPack } from "../../lib/packs";
 //       a dish with choices; each plate is its own line (P1, P2…). An id
 //       twice in proteinIds or sideIds is two portions of it (2× Chicken):
 //       each is charged and counts toward the group's max, as on the API.
+//       A custom plate (dishId CUSTOM_PLATE_ID) also has portionIds: the
+//       dishes on it, an id once per portion.
 //   { key, dishId, kind: "qty", qty }
 //       a dish with no choices (drinks, sides), counted
 
@@ -69,10 +73,12 @@ export const PAYMENT_METHODS = [
 export const paymentLabel = (method) =>
   PAYMENT_METHODS.find((entry) => entry.id === method)?.label ?? "Cash";
 
+export const isCustomPlate = (dish) => dish.id === CUSTOM_PLATE_ID;
+
 // Dishes with a protein, sides or extra portions to choose open the plate
 // options.
 export const hasChoices = (dish) =>
-  Boolean(dish.proteins?.length || dish.extras?.length || dish.extraPortions?.length);
+  isCustomPlate(dish) || Boolean(dish.proteins?.length || dish.extras?.length || dish.extraPortions?.length);
 
 export const isAvailable = (option) => option.stock !== "sold-out";
 
@@ -87,9 +93,10 @@ export const newKey = () => {
 };
 
 // A plate can have more than one protein (e.g. chicken and turkey); each
-// one adds its price. extraIds are portions of other dishes on the same
+// one adds its price. portionIds are a custom plate's dishes; extraIds are portions of other dishes on the same
 // plate; ownPack means the customer brought a pack, so none is charged.
 export const emptyPlate = () => ({
+  portionIds: [],
   proteinIds: [],
   sideIds: [],
   extraIds: [],
@@ -104,9 +111,26 @@ export const EXTRA_LIMITS = { min: 0, max: null };
 const picked = (options, ids) =>
   options.flatMap((option) => Array.from({ length: portionsOf(ids, option.id) }, () => option));
 
-const pickedProteins = (dish, plate) => picked(dish.proteins ?? [], plate.proteinIds);
+const pickedPortions = (dish, plate) => picked(dish.portions ?? [], plate.portionIds ?? []);
 
-const pickedSides = (dish, plate) => picked(dish.extras ?? [], plate.sideIds);
+/**
+ * What this plate offers: the dish itself, or for a custom plate the
+ * proteins, sides and pack of the dishes on it (of every dish it could have
+ * while none is picked). Dishes share groups, so each counts once. A pick no
+ * dish on the plate offers any more is neither charged nor sent.
+ */
+export const choicesFor = (dish, plate) => {
+  if (!isCustomPlate(dish)) return dish;
+  const onPlate = pickedPortions(dish, plate);
+  const dishes = (onPlate.length ? onPlate : dish.portions).map((portion) => portion.dish);
+  const groups = new Map(dishes.flatMap((entry) => entry.optionGroups ?? []).map((group) => [group.id, group]));
+  return { ...withChoices(dish, [...groups.values()]), needsPack: dishes.some(dishNeedsPack) };
+};
+
+const pickedProteins = (dish, plate) =>
+  picked(choicesFor(dish, plate).proteins ?? [], plate.proteinIds);
+
+const pickedSides = (dish, plate) => picked(choicesFor(dish, plate).extras ?? [], plate.sideIds);
 
 const pickedExtras = (dish, plate) => picked(dish.extraPortions ?? [], plate.extraIds);
 
@@ -116,7 +140,7 @@ export const extrasSummary = (dish, plate) =>
 const sumPrices = (options) => options.reduce((sum, option) => sum + option.price, 0);
 
 export const platePrice = (dish, plate) =>
-  dish.price +
+  (isCustomPlate(dish) ? sumPrices(pickedPortions(dish, plate)) : dish.price) +
   sumPrices(pickedProteins(dish, plate)) +
   sumPrices(pickedSides(dish, plate)) +
   sumPrices(pickedExtras(dish, plate));
@@ -126,6 +150,11 @@ export const plateSummary = (dish, plate) => {
   const proteins = pickedProteins(dish, plate).map((protein) => protein.name);
   const sides = pickedSides(dish, plate).map((side) => side.name);
   const parts = [];
+  if (isCustomPlate(dish)) {
+    const portions = pickedPortions(dish, plate).map((portion) => portion.name);
+    if (!portions.length) return "Pick a portion";
+    parts.push(countedNames(portions));
+  }
   if (proteins.length) parts.push(countedNames(proteins));
   if (sides.length) parts.push(countedNames(sides));
   const extras = extrasSummary(dish, plate);
@@ -138,9 +167,14 @@ export const plateSummary = (dish, plate) => {
 };
 
 // A plate is ready to add once it has the picks its groups require.
-export const plateComplete = (dish, plate) =>
-  pickedProteins(dish, plate).length >= proteinRule(dish).min &&
-  pickedSides(dish, plate).length >= sideRule(dish).min;
+export const plateComplete = (dish, plate) => {
+  const choices = choicesFor(dish, plate);
+  return (
+    (!isCustomPlate(dish) || pickedPortions(dish, plate).length >= PORTION_LIMITS.min) &&
+    pickedProteins(dish, plate).length >= proteinRule(choices).min &&
+    pickedSides(dish, plate).length >= sideRule(choices).min
+  );
+};
 
 export const linePrice = (dish, line) =>
   line.kind === "plate" ? platePrice(dish, line) : dish.price * line.qty;
@@ -158,7 +192,7 @@ export const ticketTotals = (lines, dishById, packPrice) => {
     const dish = dishById[line.dishId];
     if (!dish) return;
     subtotal += linePrice(dish, line);
-    if (dishNeedsPack(dish) && !line.ownPack) packs += lineCount(line);
+    if (dishNeedsPack(choicesFor(dish, line)) && !line.ownPack) packs += lineCount(line);
   });
   const packsTotal = packs * packPrice;
   return { subtotal, packs, packsTotal, total: subtotal + packsTotal };
@@ -189,9 +223,12 @@ export const ticketItems = (lines, dishById) =>
     .map((line) => {
       const dish = dishById[line.dishId];
       if (!dish) return null;
+      // A custom plate is filed under the first dish on it.
+      const portionIds = pickedPortions(dish, line).map((portion) => portion.id);
       return line.kind === "plate"
         ? {
-            menuItemId: dish.id,
+            menuItemId: isCustomPlate(dish) ? portionIds[0] : dish.id,
+            portionIds,
             qty: 1,
             name: dish.name,
             options: plateSummary(dish, line),
