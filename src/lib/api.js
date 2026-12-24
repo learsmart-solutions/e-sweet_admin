@@ -12,6 +12,7 @@ import { ORDERS } from "../data/orders";
 import { CUSTOMERS, RIDERS, TEAM } from "../data/people";
 import { KITCHEN, RIDER_START } from "../data/places";
 import { HISTORY_DAYS, salesBetween } from "../data/sales";
+import { CUSTOM_PLATE_ID, PORTION_LABEL } from "./customPlate";
 import { hasSale, logStartedAt, loggedSalesBetween, saveSale } from "./salesLog";
 import {
   buildSalesReport,
@@ -617,6 +618,7 @@ export const createWalkInOrder = async ({ customer, items, note, payment, expect
           menuItemId: item.menuItemId,
           quantity: item.qty,
           ...(item.optionIds?.length ? { optionIds: item.optionIds } : {}),
+          ...(item.portionIds?.length ? { portionIds: item.portionIds } : {}),
           ...(item.extraPortionIds?.length ? { extraPortionIds: item.extraPortionIds } : {}),
           ...(item.ownPack ? { ownPack: true } : {}),
           ...(item.note?.trim() ? { note: item.note.trim().slice(0, 140) } : {}),
@@ -801,7 +803,10 @@ const toSale = (raw) => ({
   type: raw.fulfilmentType,
   payment: saleMethod(raw.payment),
   items: raw.items.map((item) => ({
-    dishId: item.menuItemId ?? null,
+    // A custom plate isn't a sale of the dish it's filed under.
+    dishId: (item.options ?? []).some((option) => option.groupLabel === PORTION_LABEL)
+      ? CUSTOM_PLATE_ID
+      : (item.menuItemId ?? null),
     name: item.name,
     category: (menuCache ?? []).find((dish) => dish.id === item.menuItemId)?.category ?? null,
     protein: (item.options ?? []).find((option) => /protein/i.test(option.groupLabel ?? ""))?.name ?? null,
@@ -930,7 +935,7 @@ const ruleOf = (groups) =>
     : null;
 
 // The dish's choices, from the groups it offers (in order).
-const withChoices = (dish, groups) => {
+export const withChoices = (dish, groups) => {
   const live = groups
     .filter((group) => !group.archived)
     .map(({ dishIds: _dishIds, archived: _archived, ...group }) => ({
@@ -961,6 +966,8 @@ const toDish = (item, category) => ({
   // One portion on another dish's plate; null: the same as `price`.
   extraPortionPrice:
     item.extraPortionPriceKobo == null ? null : nairaFromKobo(item.extraPortionPriceKobo),
+  // Whether it can be a portion on a custom plate (lib/customPlate).
+  customPlate: item.customPlate === true,
   // Older dishes may have a Drive share link saved; show the photo anyway.
   image: directPhotoLink(item.image),
   badge: item.badge,
