@@ -9,11 +9,15 @@ export const formatNaira = (amount) => `₦${naira.format(amount)}`;
 // 9700 → "9,700" (the thermal receipt prints item prices without ₦)
 export const formatAmount = (amount) => naira.format(amount);
 
-// For the one amount that can carry kobo, Paystack's fee: 227.5 → "227.50",
-// 300 → "300".
+// For amounts that can carry kobo (Paystack's fee, and a total that
+// includes it): 227.5 → "227.50", 300 → "300". Whole naira read the same
+// as formatAmount.
 const nairaAndKobo = new Intl.NumberFormat("en-NG", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 export const formatAmountKobo = (amount) =>
   Number.isInteger(amount) ? naira.format(amount) : nairaAndKobo.format(amount);
+
+// 7512.5 → "₦7,512.50", 7300 → "₦7,300"
+export const formatNairaKobo = (amount) => `₦${formatAmountKobo(amount)}`;
 
 // Minutes since `isoTime`, as shown on order cards: "Just now", "4 min",
 // "1 h 05".

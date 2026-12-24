@@ -1,7 +1,7 @@
 import React from "react";
 import mark from "../../assets/logo-mark.svg";
 import utensilsIcon from "../../assets/icons/utensils.svg";
-import { formatAmountKobo, formatNaira } from "../../lib/format";
+import { formatNaira, formatNairaKobo } from "../../lib/format";
 import {
   STORE,
   formatReceiptDate,
@@ -9,7 +9,7 @@ import {
   paymentSummary,
   qrLink,
   rowAmount,
-  serviceFee,
+  totalPaid,
 } from "../../lib/receipt";
 import QrCode from "./QrCode";
 
@@ -104,20 +104,13 @@ const DigitalReceipt = ({ receipt, ref }) => {
           <span className="flex-1 text-[15px] font-bold text-cream-light">
             {receipt.cancelled ? "Total" : "Total paid"}
           </span>
-          <span className="font-display text-[26px] font-extrabold text-sun">{formatNaira(receipt.total)}</span>
+          <span className="font-display text-[26px] font-extrabold text-sun">{formatNairaKobo(totalPaid(receipt))}</span>
         </div>
 
         <div className="flex gap-2 text-[12px] text-muted">
           <span className="flex-1">Payment</span>
           <span className="text-right font-semibold">{paymentSummary(receipt)}</span>
         </div>
-        {/* On screen for staff only: the PDF leaves it out (lib/print). */}
-        {serviceFee(receipt) && (
-          <div data-staff-only="" className="-mt-2.5 flex gap-2 text-[12px] text-muted">
-            <span className="flex-1">Service fee</span>
-            <span className="text-right font-semibold">₦{formatAmountKobo(serviceFee(receipt))}</span>
-          </div>
-        )}
       </div>
 
       <footer className="flex items-center gap-3.5 bg-cream px-7 py-[18px]">
