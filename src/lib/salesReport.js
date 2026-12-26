@@ -1,4 +1,5 @@
 import { CATEGORIES, MENU } from "../data/menu";
+import { CUSTOM_PLATE_ID } from "./customPlate";
 
 // Works out the Sales analytics numbers from a list of orders (see
 // src/data/sales.js for the order shape). Kept apart from api.js so the
