@@ -106,7 +106,7 @@ export const newIdempotencyKey = () => {
 };
 
 // Stand-in requests, for the pages the API doesn't serve yet (customers,
-// sales history, the team list, driver locations). They take a moment and
+// sales history, driver locations). They take a moment and
 // fail when the device is offline, like the real ones.
 export const simulateRequest = async (load, delayMs = 700) => {
   if (isOffline()) throw new OfflineError();

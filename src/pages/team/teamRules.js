@@ -55,34 +55,3 @@ export const PERMISSIONS = [
   { label: "Manage team and roles", admin: true, attendant: false, chef: false, driver: false },
   { label: "Driver app: own deliveries", admin: false, attendant: false, chef: false, driver: true },
 ];
-
-// What changes for the person when their role changes (Figma "Edit
-// member"). The real API ends their sessions when a role changes, so they
-// log in again and land on their new home. A driver who stops driving
-// gives up their queued deliveries (api.js updateTeamMember).
-export const roleChangeNote = (name, from, to) => {
-  if (from === to) return null;
-  const first = name.trim().split(/\s+/)[0] || "They";
-  const change = `Changing ${roleLabel(from)} → ${roleLabel(to)}`;
-  if (to === "driver") return `${change} signs ${first} out. Next time they log in, they get the driver app.`;
-  if (from === "driver") {
-    return `${change} signs ${first} out, and their deliveries waiting for pickup go back to no driver. Next time they log in, they get the dashboard.`;
-  }
-  return `${change}: ${first} sees the ${roleLabel(to)} pages the next time the dashboard loads.`;
-};
-
-// Nigerian mobile numbers: 11 digits starting 0 (0803 444 8899), or +234.
-export const phoneProblem = (phone) => {
-  const digits = phone.replace(/\D/g, "");
-  if (!digits) return "Enter their phone number";
-  const local = digits.startsWith("234") ? `0${digits.slice(3)}` : digits;
-  if (!/^0[789]\d{9}$/.test(local)) return "Enter an 11-digit mobile number, like 0803 444 8899";
-  return null;
-};
-
-// "0803 444 8899" whatever spacing was typed.
-export const tidyPhone = (phone) => {
-  const digits = phone.replace(/\D/g, "");
-  const local = digits.startsWith("234") ? `0${digits.slice(3)}` : digits;
-  return local.length === 11 ? `${local.slice(0, 4)} ${local.slice(4, 7)} ${local.slice(7)}` : phone.trim();
-};
