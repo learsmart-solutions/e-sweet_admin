@@ -9,7 +9,7 @@ import {
 } from "./request";
 import { CATEGORIES, MENU } from "../data/menu";
 import { ORDERS } from "../data/orders";
-import { CUSTOMERS, RIDERS, TEAM } from "../data/people";
+import { CUSTOMERS } from "../data/people";
 import { KITCHEN, RIDER_START } from "../data/places";
 import { HISTORY_DAYS, salesBetween } from "../data/sales";
 import { CUSTOM_PLATE_ID, PORTION_LABEL } from "./customPlate";
@@ -37,10 +37,10 @@ import { countedNames } from "./format";
 //   Menu and stock                /admin/menu (admins), /menu (everyone else)
 //   Sides and proteins            /admin/option-groups, /admin/options
 //   Store settings                /admin/store
-//   Team invites                  POST /staff/invites
+//   Team & roles                  /staff/members, POST /staff/invites
 //   Today's money                 /admin/reports/daily, /counter/totals
 //
-// The API has nothing yet for: the team list, customers, driver locations
+// The API has nothing yet for: customers, changing a role, driver locations
 // and drivers' online status, and sales over a range of days. Those keep
 // the sample data below, marked "Stand-in", until it does. Some things live
 // only on this device until then: the driver's online switch, their
@@ -389,6 +389,8 @@ export const resetStaffData = () => {
   saleLogging.tried.clear();
   menuCache = null;
   useAdminMenu = true;
+  forgetTeam();
+  teamInvites.clear();
   changed();
 };
 
@@ -1327,8 +1329,6 @@ const sample = {
   menu: structuredClone(MENU),
   orders: structuredClone(ORDERS),
   customers: structuredClone(CUSTOMERS),
-  team: structuredClone(TEAM),
-  riders: structuredClone(RIDERS),
 };
 
 export const fetchCustomers = () => simulateRequest(() => copy(sample.customers));
@@ -1363,55 +1363,54 @@ export const setSampleDishStock = (id, stock) =>
   }, 300);
 
 // ── Team & roles ────────────────────────────────────────────────────────
-// Invites are real (POST /staff/invites). The API has no team list yet, so
-// the list is the sample team plus everyone invited from this tab; role
-// changes and removals stay on the sample list.
+// GET /staff/members is everyone who has, or had, a staff account. The API
+// can switch an account off and on, but can't change a role or a name yet.
+// It doesn't list invites nobody has accepted, so only the ones made in
+// this tab are shown; joining takes them off the list.
 //
-// person = { id, name, email, phone, role, status: "Active" | "Invited", lastSeen }
+// person = { id, name, email, role, status: "Active" | "Invited" | "Deactivated" }
 
-const driverAsPerson = (rider) => ({
-  id: rider.id,
-  name: rider.name,
-  email: rider.email ?? "",
-  phone: rider.phone,
-  role: "driver",
-  status: rider.invited ? "Invited" : "Active",
-  lastSeen: rider.invited ? "Not joined yet" : rider.online ? "Online now" : "Offline",
+const TEAM_FRESH_MS = 30_000;
+
+// Pages re-fetch whenever anything changes (the order board, say), so a
+// list this recent is used again instead of asking the API each time.
+let teamCache = null; // { at, members }
+let teamAsk = 0; // an answer to an older question is not kept
+const teamInvites = new Map(); // email → person
+
+const forgetTeam = () => {
+  teamAsk += 1;
+  teamCache = null;
+};
+
+const personFrom = ({ id, name, email, role, active }) => ({
+  id,
+  name,
+  email,
+  role,
+  status: active ? "Active" : "Deactivated",
 });
 
-const everyone = () => [...sample.team, ...sample.riders.map(driverAsPerson)];
-
-export const fetchPeople = () => simulateRequest(() => copy(everyone()));
-
-export const fetchTeam = () => simulateRequest(() => copy(sample.team));
-
-let personCount = 0;
-const newPersonId = (role) => {
-  personCount += 1;
-  return `${role === "driver" ? "r" : "t"}-new-${personCount}`;
+const loadMembers = async () => {
+  if (teamCache && Date.now() - teamCache.at < TEAM_FRESH_MS) return teamCache.members;
+  const ask = ++teamAsk;
+  const { members } = await apiRequest("/staff/members");
+  const people = members.map(personFrom);
+  if (ask === teamAsk) teamCache = { at: Date.now(), members: people };
+  return people;
 };
 
-const storePerson = ({ id, name, email, phone, role, status, lastSeen }) => {
-  if (role === "driver") {
-    sample.riders.push({ id, name, email, phone, bike: "", online: false, invited: status === "Invited" });
-  } else {
-    sample.team.push({ id, name, email, phone, role, status, lastSeen });
-  }
-};
-
-const takePerson = (id) => {
-  const teamIndex = sample.team.findIndex((p) => p.id === id);
-  if (teamIndex !== -1) return sample.team.splice(teamIndex, 1)[0];
-  const riderIndex = sample.riders.findIndex((r) => r.id === id);
-  if (riderIndex !== -1) return driverAsPerson(sample.riders.splice(riderIndex, 1)[0]);
-  throw new NotFoundError("Team member");
+export const fetchTeam = async () => {
+  const members = await loadMembers();
+  members.forEach((person) => teamInvites.delete(person.email.toLowerCase()));
+  return copy([...members, ...teamInvites.values()]);
 };
 
 // Invites an email as a chef, attendant or driver (POST /staff/invites).
 // The API sends no email: it returns a link, valid 48 hours, which the
 // admin passes on (WhatsApp, say). Inviting the same email again replaces
 // the old link. Admins can't be invited (the API refuses the role).
-// Resolves with { person, link }.
+// Resolves with { person, token }.
 export const inviteTeamMember = async ({ name, email, role }) => {
   let answer;
   try {
@@ -1421,99 +1420,44 @@ export const inviteTeamMember = async ({ name, email, role }) => {
     });
   } catch (error) {
     if (error instanceof ApiError && error.code === "EMAIL_TAKEN") {
-      throw new ValidationError("email", "This email already has a staff account.");
+      throw new ValidationError(
+        "email",
+        "This email already has a staff account. If it's deactivated, reactivate it from the list.",
+      );
     }
     if (error instanceof ApiError && error.status === 403 && error.field === "role") {
       throw new ValidationError("role", "Admins can't be invited here. Ask the developers to add one.");
     }
     throw asValidation(error);
   }
-  const existing = everyone().find((p) => p.email && p.email.toLowerCase() === answer.invite.email.toLowerCase());
-  if (existing) takePerson(existing.id);
   const person = {
-    id: existing?.id ?? newPersonId(role),
+    id: answer.invite.id,
     name: name?.trim() || answer.invite.email,
     email: answer.invite.email,
-    phone: "",
     role: answer.invite.role,
     status: "Invited",
-    lastSeen: "Not joined yet",
-    inviteExpiresAt: answer.invite.expiresAt,
   };
-  storePerson(person);
+  teamInvites.set(person.email.toLowerCase(), person);
   changed();
   return { person: copy(person), token: answer.token };
 };
 
-// A new invite to the same email (the old link stops working).
-export const resendInvite = async (id) => {
-  const person = everyone().find((p) => p.id === id);
-  if (!person) throw new NotFoundError("Team member");
-  if (!person.email) throw new ValidationError("email", "Add their email first.");
-  return inviteTeamMember({ name: person.name, email: person.email, role: person.role });
-};
-
-// A change the team rules don't allow. `message` is shown as it is.
-export class TeamRuleError extends Error {
-  constructor(message) {
-    super(message);
-    this.name = "TeamRuleError";
-  }
-}
-
-export class PhoneInUseError extends Error {
-  constructor(name) {
-    super(`This number is already used by ${name}`);
-    this.name = "PhoneInUseError";
-  }
-}
-
-const findPerson = (id) => {
-  const person = everyone().find((p) => p.id === id);
-  if (!person) throw new NotFoundError("Team member");
-  return person;
-};
-
-const checkTeamChange = (person, { byId, role, removing = false }) => {
-  if (person.id === byId) {
-    if (removing) throw new TeamRuleError("You can't remove yourself. Ask another admin.");
-    if (role !== person.role) throw new TeamRuleError("You can't change your own role. Ask another admin.");
-  }
-  const losesAdmin = person.role === "admin" && person.status === "Active" && (removing || role !== "admin");
-  const otherAdmins = everyone().filter((p) => p.role === "admin" && p.status === "Active" && p.id !== person.id);
-  if (losesAdmin && otherAdmins.length === 0) {
-    throw new TeamRuleError("This is the only admin. Make someone else admin first.");
-  }
-};
-
-// Stand-in: the API can't change roles or remove staff yet.
-export const updateTeamMember = (id, { name, email, phone, role }, { byId } = {}) =>
-  simulateRequest(() => {
-    const current = findPerson(id);
-    checkTeamChange(current, { byId, role });
-    const before = takePerson(id);
-    const keepId = (before.role === "driver") === (role === "driver");
-    const person = {
-      ...before,
-      id: keepId ? id : newPersonId(role),
-      name: name.trim(),
-      email: (email ?? before.email ?? "").trim(),
-      phone: (phone ?? before.phone ?? "").trim(),
-      role,
-    };
-    storePerson(person);
+// Switches a staff account off (they're signed out everywhere and can't log
+// in; invites they sent stop working) or back on, with the same role and
+// password. Asking twice is harmless. If the answer never arrives it may
+// still have worked, so the list is asked for again either way.
+export const setTeamMemberActive = async (id, active) => {
+  try {
+    const { member } = await apiRequest(
+      `/staff/members/${encodeURIComponent(id)}/${active ? "reactivate" : "deactivate"}`,
+      { method: "POST" },
+    );
+    return personFrom(member);
+  } finally {
+    forgetTeam();
     changed();
-    return copy(person);
-  }, 400);
-
-export const removeTeamMember = (id, { byId } = {}) =>
-  simulateRequest(() => {
-    const current = findPerson(id);
-    checkTeamChange(current, { byId, removing: true });
-    const person = takePerson(id);
-    changed();
-    return copy(person);
-  }, 400);
+  }
+};
 
 // ── Drivers ─────────────────────────────────────────────────────────────
 // The API has no driver list, online status or locations yet: a delivery
@@ -1585,7 +1529,7 @@ export const markDelivered = async (driverId, orderId) => {
 };
 
 // ── Stand-in: live driver locations ─────────────────────────────────────
-// Sample positions for the sample drivers on Team & roles' map pages.
+// Sample positions for the sample drivers on the map pages.
 
 const LOCATION_TICK_MS = 3000;
 

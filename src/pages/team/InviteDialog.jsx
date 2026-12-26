@@ -3,13 +3,9 @@ import useModal from "../../hooks/useModal";
 import { buttonStyles } from "../../components/buttonStyles";
 import closeIcon from "../../assets/icons/close.svg";
 import { emailError } from "../../lib/auth";
-import { ROLE_INFO, ROLE_ORDER, roleChangeNote } from "./teamRules";
+import { ROLE_INFO, ROLE_ORDER } from "./teamRules";
 
-// Figma "Team & roles · Invite team member" (453:13898) and "· Edit member"
-// (453:14032). One box for both: `member` is null when inviting.
-//
-//   lockRole   can't change this person's role (yourself, or the last admin)
-//   canRemove  shows "Remove from team"
+// Figma "Team & roles · Invite team member" (453:13898).
 
 const Tick = () => (
   <svg viewBox="0 0 12 12" width="11" height="11" fill="none" aria-hidden="true">
@@ -22,24 +18,21 @@ const fieldClass = (invalid) =>
     invalid ? "border-tomato" : "border-ink"
   }`;
 
-const MemberDialog = ({ member, lockRole, lockReason, canRemove, busy, error, onSave, onRemove, onClose }) => {
-  const editing = Boolean(member);
+const InviteDialog = ({ busy, error, onSave, onClose }) => {
   const titleId = useId();
   const nameId = useId();
   const emailId = useId();
   const nameRef = useRef(null);
   const boxRef = useModal(true, busy ? () => {} : onClose, nameRef);
 
-  const [name, setName] = useState(member?.name ?? "");
-  const [email, setEmail] = useState(member?.email ?? "");
-  const [role, setRole] = useState(member?.role ?? "attendant");
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [role, setRole] = useState("attendant");
   const [tried, setTried] = useState(false);
 
   const nameError = !name.trim() ? "Enter their full name" : null;
-  // Staff log in with this email. Sample members may not have one yet.
-  const emailProblem = !editing || email.trim() ? emailError(email) : null;
+  const emailProblem = emailError(email);
   const showErrors = tried;
-  const note = editing ? roleChangeNote(name || member.name, member.role, role) : null;
 
   const submit = (event) => {
     event.preventDefault();
@@ -50,8 +43,6 @@ const MemberDialog = ({ member, lockRole, lockReason, canRemove, busy, error, on
     }
     onSave({ name: name.trim(), email: email.trim(), role });
   };
-
-  const first = (member?.name ?? "").split(/\s+/)[0];
 
   return (
     <div className="fixed inset-0 z-[60] grid place-items-center p-4">
@@ -73,7 +64,7 @@ const MemberDialog = ({ member, lockRole, lockReason, canRemove, busy, error, on
       >
         <div className="flex items-center gap-3">
           <h2 id={titleId} className="flex-1 font-display text-2xl font-extrabold">
-            {editing ? `Edit ${member.name}` : "Invite team member"}
+            Invite team member
           </h2>
           <button
             type="button"
@@ -86,11 +77,9 @@ const MemberDialog = ({ member, lockRole, lockReason, canRemove, busy, error, on
           </button>
         </div>
 
-        {!editing && (
-          <p className="text-sm leading-5 text-muted">
-            You’ll get a link to send them (WhatsApp works). It lets them set their password and expires in 48 hours.
-          </p>
-        )}
+        <p className="text-sm leading-5 text-muted">
+          You’ll get a link to send them (WhatsApp works). It lets them set their password and expires in 48 hours.
+        </p>
 
         <label htmlFor={nameId} className="flex flex-col gap-1.5">
           <span className="text-sm font-bold">Full name</span>
@@ -131,11 +120,11 @@ const MemberDialog = ({ member, lockRole, lockReason, canRemove, busy, error, on
           </span>
         </label>
 
-        <fieldset disabled={lockRole} className="flex flex-col gap-2">
+        <fieldset className="flex flex-col gap-2">
           <legend className="mb-2 text-sm font-bold">Role</legend>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             {/* The API invites chefs, attendants and drivers, not admins. */}
-            {ROLE_ORDER.filter((id) => editing || id !== "admin").map((id) => {
+            {ROLE_ORDER.filter((id) => id !== "admin").map((id) => {
               const info = ROLE_INFO[id];
               const selected = role === id;
               return (
@@ -167,10 +156,8 @@ const MemberDialog = ({ member, lockRole, lockReason, canRemove, busy, error, on
               );
             })}
           </div>
-          {lockRole && lockReason && <p className="text-xs text-muted">{lockReason}</p>}
+          <p className="text-xs text-muted">Check the role: it can’t be changed here after they join.</p>
         </fieldset>
-
-        {note && <p className="rounded-xl bg-sun/30 px-3.5 py-2.5 text-sm">{note}</p>}
 
         {error && (
           <p role="alert" className="rounded-xl bg-tomato/10 px-3.5 py-2.5 text-sm font-semibold text-tomato">
@@ -178,29 +165,17 @@ const MemberDialog = ({ member, lockRole, lockReason, canRemove, busy, error, on
           </p>
         )}
 
-        <div className="flex flex-wrap items-center gap-3">
-          {editing && canRemove && (
-            <button
-              type="button"
-              onClick={onRemove}
-              disabled={busy}
-              className="mr-auto rounded-full px-2 py-2 text-sm font-bold text-tomato outline-none hover:bg-tomato/10 focus-visible:ring-2 focus-visible:ring-tomato"
-            >
-              Remove {first ? `${first} ` : ""}from team
-            </button>
-          )}
-          <div className="ml-auto flex gap-3">
-            <button type="button" onClick={onClose} disabled={busy} className={`${buttonStyles.ghost} py-3.5`}>
-              Cancel
-            </button>
-            <button type="submit" disabled={busy} aria-busy={busy} className={`${buttonStyles.red} py-3.5`}>
-              {busy ? "Saving…" : editing ? "Save" : "Send invite →"}
-            </button>
-          </div>
+        <div className="flex justify-end gap-3">
+          <button type="button" onClick={onClose} disabled={busy} className={`${buttonStyles.ghost} py-3.5`}>
+            Cancel
+          </button>
+          <button type="submit" disabled={busy} aria-busy={busy} className={`${buttonStyles.red} py-3.5`}>
+            {busy ? "Making link…" : "Get invite link →"}
+          </button>
         </div>
       </form>
     </div>
   );
 };
 
-export default MemberDialog;
+export default InviteDialog;
