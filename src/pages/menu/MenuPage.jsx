@@ -13,6 +13,7 @@ import DishPanel from "./DishPanel";
 import PlateOptionsCard from "./PlateOptionsCard";
 import PacksCard from "./PacksCard";
 import ExtraPortionsCard from "./ExtraPortionsCard";
+import CustomPlateCard from "./CustomPlateCard";
 import {
   canEditMenu,
   categoryCounts,
@@ -290,6 +291,7 @@ const MenuPage = ({ session }) => {
             />
           )}
           {canEdit && dishes && <ExtraPortionsCard dishes={dishes} say={say} />}
+          {canEdit && dishes && <CustomPlateCard dishes={dishes} say={say} />}
           {canEdit && dishes && <PacksCard dishes={dishes} say={say} />}
           <TimedMenusCard />
         </div>

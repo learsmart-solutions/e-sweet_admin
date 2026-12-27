@@ -108,6 +108,10 @@ const asValidation = (error, fields = {}) => {
 // the server prices every order with it anyway.
 export let PACK_PRICE = 200;
 
+// The photo set for "Build your own plate" (the store's setting too), or
+// null for its first dish's photo.
+export let CUSTOM_PLATE_IMAGE = null;
+
 const DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 
 const toStoreSettings = (settings) => ({
@@ -117,6 +121,10 @@ const toStoreSettings = (settings) => ({
   // day → { open: "10:00", close: "21:00" } or null (closed all day)
   hours: Object.fromEntries(DAYS.map((day) => [day, settings.openingHours[day] ?? null])),
   timezone: settings.timezone,
+  // The "Build your own plate" photo: a link, null for none, or undefined
+  // from an API that can't keep one yet.
+  customPlateImage:
+    settings.customPlateImage && directPhotoLink(settings.customPlateImage),
 });
 
 /** Admin: the store as staff edit it. */
@@ -128,8 +136,9 @@ export const fetchStoreSettings = async () => {
 
 /**
  * Admin: pause ordering, change fees or replace the opening hours. Send
- * only what changes: { orderingPaused?, packFee?, deliveryFee?, hours? }
- * (fees in naira; hours for all seven days).
+ * only what changes: { orderingPaused?, packFee?, deliveryFee?, hours?,
+ * customPlateImage? } (fees in naira; hours for all seven days; the photo
+ * an https link, or null to take it off).
  */
 export const saveStoreSettings = async (patch) => {
   const body = {};
@@ -137,11 +146,15 @@ export const saveStoreSettings = async (patch) => {
   if (patch.packFee !== undefined) body.packUnitFeeKobo = koboFromNaira(patch.packFee);
   if (patch.deliveryFee !== undefined) body.deliveryFeeKobo = koboFromNaira(patch.deliveryFee);
   if (patch.hours !== undefined) body.openingHours = patch.hours;
+  if (patch.customPlateImage !== undefined) {
+    body.customPlateImage = directPhotoLink(patch.customPlateImage?.trim()) || null;
+  }
   try {
     const settings = toStoreSettings(
       await apiRequest("/admin/store", { method: "PATCH", body }),
     );
     PACK_PRICE = settings.packFee;
+    CUSTOM_PLATE_IMAGE = settings.customPlateImage ?? null;
     changed();
     return settings;
   } catch (error) {
@@ -158,6 +171,7 @@ export const saveStoreSettings = async (patch) => {
 export const fetchStore = async () => {
   const store = await apiRequest("/store");
   PACK_PRICE = nairaFromKobo(store.packUnitFeeKobo);
+  CUSTOM_PLATE_IMAGE = directPhotoLink(store.customPlateImage) ?? null;
   return {
     open: store.open,
     paused: store.paused,
@@ -1022,8 +1036,8 @@ let useAdminMenu = true;
 export const fetchMenu = async () => {
   if (useAdminMenu) {
     try {
-      menuCache = await loadAdminMenu();
-      fetchStore().catch(() => {});
+      // The store too, for the pack price and the custom plate's photo.
+      [menuCache] = await Promise.all([loadAdminMenu(), fetchStore().catch(() => null)]);
       return copy(menuCache);
     } catch (error) {
       if (!(error instanceof ApiError && error.status === 403)) throw error;

@@ -8,6 +8,7 @@ import useRequest from "../../hooks/useRequest";
 import useMediaQuery from "../../hooks/useMediaQuery";
 import useOnlineStatus from "../../hooks/useOnlineStatus";
 import {
+  CUSTOM_PLATE_IMAGE,
   PACK_PRICE,
   NotEnoughCashError,
   OrderGoneError,
@@ -114,7 +115,7 @@ const PickupCounter = ({ route }) => {
       takesExtraPortions(dish.category) ? { ...dish, extraPortions } : dish,
     );
     // "Build your own plate" leads the category its portions come from.
-    const custom = customPlateDish(shown);
+    const custom = customPlateDish(shown, CUSTOM_PLATE_IMAGE);
     if (!custom) return listed;
     const at = listed.findIndex((dish) => dish.category === custom.category);
     return [...listed.slice(0, at), custom, ...listed.slice(at)];
