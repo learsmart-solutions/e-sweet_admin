@@ -23,6 +23,7 @@ import {
   serverSales,
 } from "./salesReport";
 import { directPhotoLink } from "./photoLink";
+import { guessNeedsPack } from "./packs";
 import { countedNames } from "./format";
 
 // Every page reads and changes data through these functions only. Most of
@@ -973,7 +974,7 @@ const toDish = (item, category) => ({
   // Older dishes may have a Drive share link saved; show the photo anyway.
   image: directPhotoLink(item.image),
   badge: item.badge,
-  needsPack: item.needsPack ?? category?.name !== "Drinks",
+  needsPack: item.needsPack ?? guessNeedsPack(category?.name ?? item.category),
   stock: stockOf(item),
 });
 
