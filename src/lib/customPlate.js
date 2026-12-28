@@ -14,8 +14,11 @@ export const PORTION_LABEL = "Portion";
 // The API's limits on one plate.
 export const PORTION_LIMITS = { min: 1, max: 10 };
 
-/** The entry the till lists beside its dishes, or null when no dish can be a portion. */
-export const customPlateDish = (dishes) => {
+/**
+ * The entry the till lists beside its dishes, or null when no dish can be a
+ * portion. image: the photo set for it on Menu, else its first dish's.
+ */
+export const customPlateDish = (dishes, image = null) => {
   const portions = dishes.filter((dish) => dish.customPlate && dish.stock !== "hidden");
   if (!portions.length) return null;
   const onSale = portions.filter((dish) => dish.stock === "in-stock");
@@ -24,7 +27,7 @@ export const customPlateDish = (dishes) => {
     name: CUSTOM_PLATE_NAME,
     tileName: "Build your own plate",
     category: portions[0].category,
-    image: portions[0].image,
+    image: image ?? portions[0].image,
     // "From": the cheapest portion that can be had today.
     price: Math.min(...(onSale.length ? onSale : portions).map((dish) => dish.extraPortionPrice)),
     stock: onSale.length ? "in-stock" : "sold-out",
