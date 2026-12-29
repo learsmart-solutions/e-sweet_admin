@@ -12,7 +12,7 @@ import { ORDERS } from "../data/orders";
 import { CUSTOMERS } from "../data/people";
 import { KITCHEN, RIDER_START } from "../data/places";
 import { HISTORY_DAYS, salesBetween } from "../data/sales";
-import { CUSTOM_PLATE_ID, PORTION_LABEL } from "./customPlate";
+import { CUSTOM_PLATE_ID, isCustomPlateLine } from "./customPlate";
 import { hasSale, logStartedAt, loggedSalesBetween, saveSale } from "./salesLog";
 import {
   buildSalesReport,
@@ -621,7 +621,8 @@ export const createWalkInOrder = async ({ customer, items, note, payment, expect
           menuItemId: item.menuItemId,
           quantity: item.qty,
           ...(item.optionIds?.length ? { optionIds: item.optionIds } : {}),
-          ...(item.portionIds?.length ? { portionIds: item.portionIds } : {}),
+          // Only a custom plate has it; [] is one with no dish on it.
+          ...(item.portionIds ? { portionIds: item.portionIds } : {}),
           ...(item.extraPortionIds?.length ? { extraPortionIds: item.extraPortionIds } : {}),
           ...(item.ownPack ? { ownPack: true } : {}),
           ...(item.note?.trim() ? { note: item.note.trim().slice(0, 140) } : {}),
@@ -807,9 +808,7 @@ const toSale = (raw) => ({
   payment: saleMethod(raw.payment),
   items: raw.items.map((item) => ({
     // A custom plate isn't a sale of the dish it's filed under.
-    dishId: (item.options ?? []).some((option) => option.groupLabel === PORTION_LABEL)
-      ? CUSTOM_PLATE_ID
-      : (item.menuItemId ?? null),
+    dishId: isCustomPlateLine(item) ? CUSTOM_PLATE_ID : (item.menuItemId ?? null),
     name: item.name,
     category: (menuCache ?? []).find((dish) => dish.id === item.menuItemId)?.category ?? null,
     protein: (item.options ?? []).find((option) => /protein/i.test(option.groupLabel ?? ""))?.name ?? null,

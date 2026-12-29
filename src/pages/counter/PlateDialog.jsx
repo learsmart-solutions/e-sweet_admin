@@ -76,7 +76,7 @@ const OptionRow = ({
   onRemovePortion,
 }) => (
   <div
-    className={`flex min-h-12 items-center gap-2 rounded-[14px] border px-3.5 text-[15px] ${
+    className={`flex min-h-12 flex-wrap items-center gap-x-2 rounded-[14px] border px-3.5 text-[15px] ${
       disabled
         ? "border-sand/70 text-muted"
         : checked
@@ -85,7 +85,7 @@ const OptionRow = ({
     }`}
   >
     <label
-      className={`flex min-h-12 flex-1 items-center gap-3 ${disabled ? "cursor-not-allowed" : "cursor-pointer"}`}
+      className={`flex min-h-12 min-w-0 grow basis-[200px] items-center gap-3 ${disabled ? "cursor-not-allowed" : "cursor-pointer"}`}
     >
       <input
         type={type}
@@ -95,12 +95,12 @@ const OptionRow = ({
         onChange={onChange}
         className="size-[18px] shrink-0 accent-tomato"
       />
-      <span className={`flex-1 ${soldOut ? "line-through" : ""}`}>{label}</span>
+      <span className={`min-w-0 flex-1 leading-tight ${soldOut ? "line-through" : ""}`}>{label}</span>
       {soldOut && <span className="text-xs font-semibold text-tomato no-underline">Sold out</span>}
       <span className="text-[13px] whitespace-nowrap text-muted">+{formatNaira(price * Math.max(1, portions))}</span>
     </label>
     {checked && portionsAllowed && (
-      <div role="group" aria-label={`Portions of ${label}`} className="flex items-center gap-1">
+      <div role="group" aria-label={`Portions of ${label}`} className="ml-auto flex items-center gap-1 py-1">
         <button type="button" onClick={onRemovePortion} aria-label={`One portion less of ${label}`} className={stepClass}>
           −
         </button>
@@ -220,7 +220,7 @@ const PlateDialog = ({ dish, initialPlates, startAt, packPrice, editingExisting,
             <h2 className="truncate font-display text-[22px] font-extrabold">{dish.tileName ?? dish.name}</h2>
             <p className="text-[13px] text-muted">
               {custom
-                ? "Pick the portions, then the protein and sides"
+                ? "Pick any portions, protein and sides. A main dish isn't required"
                 : `${formatNaira(dish.price)} a plate`}
               {!custom &&
                 (proteins.length > 0 || sides.length > 0) &&
@@ -329,8 +329,8 @@ const PlateDialog = ({ dish, initialPlates, startAt, packPrice, editingExisting,
         {custom && (
           <fieldset className="flex flex-col gap-2 sm:col-span-2">
             <legend className="mb-2 flex w-full items-center justify-between">
-              <span className="font-display text-base font-extrabold">Portions</span>
-              <span className="rounded-full bg-tomato px-2 py-0.5 text-[11px] font-bold text-cream-light">
+              <span className="font-display text-base font-extrabold">Main dish</span>
+              <span className="rounded-full bg-sand px-2 py-0.5 text-[11px] font-bold">
                 {ruleText(PORTION_LIMITS)}
               </span>
             </legend>
@@ -372,7 +372,7 @@ const PlateDialog = ({ dish, initialPlates, startAt, packPrice, editingExisting,
         )}
 
         {proteins.length > 0 && (
-          <fieldset className="flex flex-col gap-2">
+          <fieldset className="flex min-w-0 flex-col gap-2">
             <legend className="mb-2 flex w-full items-center justify-between">
               <span className="font-display text-base font-extrabold">Protein</span>
               <span
@@ -409,7 +409,7 @@ const PlateDialog = ({ dish, initialPlates, startAt, packPrice, editingExisting,
         )}
 
         {sides.length > 0 && (
-          <fieldset className={`flex flex-col gap-2 ${proteins.length ? "" : "sm:col-span-2"}`}>
+          <fieldset className={`flex min-w-0 flex-col gap-2 ${proteins.length ? "" : "sm:col-span-2"}`}>
             <legend className="mb-2 flex w-full items-center justify-between">
               <span className="font-display text-base font-extrabold">Sides</span>
               <span

@@ -1,5 +1,5 @@
 import { withChoices } from "../../lib/api";
-import { CUSTOM_PLATE_ID, PORTION_LIMITS } from "../../lib/customPlate";
+import { CUSTOM_PLATE_ID, plateAnchor } from "../../lib/customPlate";
 import { countedNames, formatNaira } from "../../lib/format";
 import { needsPack } from "../../lib/packs";
 
@@ -12,7 +12,7 @@ import { needsPack } from "../../lib/packs";
 //       twice in proteinIds or sideIds is two portions of it (2× Chicken):
 //       each is charged and counts toward the group's max, as on the API.
 //       A custom plate (dishId CUSTOM_PLATE_ID) also has portionIds: the
-//       dishes on it, an id once per portion.
+//       dishes on it, an id once per portion, or none (just protein or sides).
 //   { key, dishId, kind: "qty", qty }
 //       a dish with no choices (drinks, sides), counted
 
@@ -113,17 +113,24 @@ const picked = (options, ids) =>
 
 const pickedPortions = (dish, plate) => picked(dish.portions ?? [], plate.portionIds ?? []);
 
+const anchorOf = (dish) => plateAnchor(dish.portions.map((portion) => portion.dish));
+
 /**
  * What this plate offers: the dish itself, or for a custom plate the
- * proteins, sides and pack of the dishes on it (of every dish it could have
- * while none is picked). Dishes share groups, so each counts once. A pick no
- * dish on the plate offers any more is neither charged nor sent.
+ * proteins, sides and pack of the dishes on it. Dishes share groups, so each
+ * counts once. With no dish on it, it offers what the dish it's filed under
+ * does, none of it required. A pick the plate doesn't offer any more is
+ * neither charged nor sent.
  */
 export const choicesFor = (dish, plate) => {
   if (!isCustomPlate(dish)) return dish;
   const onPlate = pickedPortions(dish, plate);
-  const dishes = (onPlate.length ? onPlate : dish.portions).map((portion) => portion.dish);
-  const groups = new Map(dishes.flatMap((entry) => entry.optionGroups ?? []).map((group) => [group.id, group]));
+  const dishes = onPlate.length ? onPlate.map((portion) => portion.dish) : [anchorOf(dish)];
+  const groups = new Map(
+    dishes
+      .flatMap((entry) => entry.optionGroups ?? [])
+      .map((group) => [group.id, onPlate.length ? group : { ...group, min: 0 }]),
+  );
   return { ...withChoices(dish, [...groups.values()]), needsPack: dishes.some(dishNeedsPack) };
 };
 
@@ -152,8 +159,8 @@ export const plateSummary = (dish, plate) => {
   const parts = [];
   if (isCustomPlate(dish)) {
     const portions = pickedPortions(dish, plate).map((portion) => portion.name);
-    if (!portions.length) return "Pick a portion";
-    parts.push(countedNames(portions));
+    if (!portions.length && !proteins.length && !sides.length) return "Pick something";
+    if (portions.length) parts.push(countedNames(portions));
   }
   if (proteins.length) parts.push(countedNames(proteins));
   if (sides.length) parts.push(countedNames(sides));
@@ -166,11 +173,12 @@ export const plateSummary = (dish, plate) => {
   return parts.join(" · ");
 };
 
-// A plate is ready to add once it has the picks its groups require.
+// A plate is ready to add once it has the picks its groups require. A custom
+// plate needs something on it that costs something: a dish, protein or side.
 export const plateComplete = (dish, plate) => {
   const choices = choicesFor(dish, plate);
   return (
-    (!isCustomPlate(dish) || pickedPortions(dish, plate).length >= PORTION_LIMITS.min) &&
+    (!isCustomPlate(dish) || platePrice(dish, plate) > 0) &&
     pickedProteins(dish, plate).length >= proteinRule(choices).min &&
     pickedSides(dish, plate).length >= sideRule(choices).min
   );
@@ -223,12 +231,13 @@ export const ticketItems = (lines, dishById) =>
     .map((line) => {
       const dish = dishById[line.dishId];
       if (!dish) return null;
-      // A custom plate is filed under the first dish on it.
+      // A custom plate is filed under the first dish on it, or with none,
+      // the one its picks come from.
       const portionIds = pickedPortions(dish, line).map((portion) => portion.id);
       return line.kind === "plate"
         ? {
-            menuItemId: isCustomPlate(dish) ? portionIds[0] : dish.id,
-            portionIds,
+            menuItemId: isCustomPlate(dish) ? (portionIds[0] ?? anchorOf(dish).id) : dish.id,
+            ...(isCustomPlate(dish) ? { portionIds } : {}),
             qty: 1,
             name: dish.name,
             options: plateSummary(dish, line),
